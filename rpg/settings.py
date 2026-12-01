@@ -3,7 +3,7 @@ import os
 import sys
 
 TITLE = "Shards of the Sunken Crown"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 VIEW_W, VIEW_H = 480, 320
 SCALE = 2
@@ -48,3 +48,27 @@ def save_dir():
     path = os.path.join(base_dir(), "saves")
     os.makedirs(path, exist_ok=True)
     return path
+
+
+DEFAULT_OPTIONS = {"music": 0.55, "sfx": 0.7, "battle_speed": 1.0, "text_speed": 1.0}
+
+
+def load_options():
+    import json
+    opts = dict(DEFAULT_OPTIONS)
+    try:
+        with open(os.path.join(save_dir(), "options.json"), encoding="utf-8") as f:
+            data = json.load(f)
+        opts.update({k: float(v) for k, v in data.items() if k in DEFAULT_OPTIONS})
+    except (OSError, ValueError, TypeError):
+        pass
+    return opts
+
+
+def save_options(opts):
+    import json
+    try:
+        with open(os.path.join(save_dir(), "options.json"), "w", encoding="utf-8") as f:
+            json.dump(opts, f, indent=1)
+    except OSError:
+        pass

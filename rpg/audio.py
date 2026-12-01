@@ -3,6 +3,7 @@ import array
 import math
 import random
 import threading
+from operator import add
 
 import pygame
 
@@ -94,18 +95,20 @@ class Synth:
     def __init__(self, rate, channels):
         self.rate = rate
         self.channels = channels
+        self.cache = {}
 
     def blank(self, seconds):
         return [0.0] * int(self.rate * seconds)
 
-    def add_tone(self, buf, start, dur, freq, vol, wave="square", duty=0.5, attack=0.005, release=0.06,
-                 vibrato=0.0, slide=0.0):
+    def tone(self, n, freq, vol, wave, duty, attack, release, vibrato, slide):
+        """Rendered samples for one note (cached: melodies repeat the same notes)."""
+        key = (n, round(freq, 2), vol, wave, duty, attack, release, vibrato, slide)
+        hit = self.cache.get(key)
+        if hit is not None:
+            return hit
         rate = self.rate
-        n = int(dur * rate)
-        s0 = int(start * rate)
-        if s0 >= len(buf):
-            return
-        n = min(n, len(buf) - s0)
+        dur = n / rate
+        out = [0.0] * n
         phase = 0.0
         a = max(1, int(attack * rate))
         r = max(1, int(min(release, dur * 0.8) * rate))
@@ -130,30 +133,50 @@ class Synth:
                 env = (n - i) / r
             else:
                 env = 1.0
-            buf[s0 + i] += v * vol * env
+            out[i] = v * vol * env
+        if len(self.cache) > 4000:
+            self.cache.clear()
+        self.cache[key] = out
+        return out
+
+    def add_tone(self, buf, start, dur, freq, vol, wave="square", duty=0.5, attack=0.005, release=0.06,
+                 vibrato=0.0, slide=0.0):
+        s0 = int(start * self.rate)
+        if s0 >= len(buf):
+            return
+        data = self.tone(int(dur * self.rate), freq, vol, wave, duty, attack, release, vibrato, slide)
+        m = min(len(data), len(buf) - s0)
+        buf[s0:s0 + m] = map(add, buf[s0:s0 + m], data[:m] if m < len(data) else data)
 
     def add_noise(self, buf, start, dur, vol, decay=30.0, lowpass=0.0):
         n = int(dur * self.rate)
         s0 = int(start * self.rate)
-        last = 0.0
-        rnd = random.random
-        for i in range(min(n, len(buf) - s0)):
-            v = rnd() * 2 - 1
-            if lowpass:
-                last = last + (v - last) * (1 - lowpass)
-                v = last
-            buf[s0 + i] += v * vol * math.exp(-decay * i / self.rate)
+        key = ("noise", n, vol, decay, lowpass)
+        data = self.cache.get(key)
+        if data is None:
+            data = [0.0] * n
+            last = 0.0
+            rnd = random.random
+            for i in range(n):
+                v = rnd() * 2 - 1
+                if lowpass:
+                    last = last + (v - last) * (1 - lowpass)
+                    v = last
+                data[i] = v * vol * math.exp(-decay * i / self.rate)
+            self.cache[key] = data
+        m = min(n, len(buf) - s0)
+        if m > 0:
+            buf[s0:s0 + m] = map(add, buf[s0:s0 + m], data[:m])
 
     def to_sound(self, buf, volume=1.0):
-        out = array.array("h")
-        ch = self.channels
-        for v in buf:
-            v *= volume
-            iv = int(max(-1.0, min(1.0, v)) * 32000)
-            out.append(iv)
-            if ch == 2:
-                out.append(iv)
-        return pygame.mixer.Sound(buffer=out.tobytes())
+        k = 32000 * volume
+        mono = array.array("h", [int(k * (1.0 if v > 1.0 else (-1.0 if v < -1.0 else v))) for v in buf])
+        if self.channels == 2:
+            out = array.array("h", bytes(len(mono) * 4))
+            out[0::2] = mono
+            out[1::2] = mono
+            mono = out
+        return pygame.mixer.Sound(buffer=mono.tobytes())
 
 
 def parse_notes(s):
@@ -348,17 +371,35 @@ class Audio:
             return
         for n in ("cursor", "confirm", "cancel", "buzz"):
             self._sfx(n)
-        self.worker = threading.Thread(target=self._prewarm, daemon=True)
+        self.requests = []
+        self.wake = threading.Event()
+        self.wanted = None
+        self.worker = threading.Thread(target=self._work, daemon=True)
         self.worker.start()
 
-    def _prewarm(self):
-        order = ["title", "town", "overworld", "battle", "dungeon", "victory", "boss", "cave", "ice", "keep",
-                 "final", "ending", "gameover", "fanfare"]
-        for name in order:
-            self._render_music(name)
-        for n in ("hit", "crit", "magic", "fire", "ice", "bolt", "heal", "levelup", "chest", "door",
-                  "encounter", "run", "die", "buy", "save", "miss", "step", "quake"):
+    PREWARM = ["title", "town", "overworld", "battle", "victory", "dungeon", "boss", "cave", "ice", "keep",
+               "final", "ending", "gameover", "fanfare"]
+    SFX = ("hit", "crit", "magic", "fire", "ice", "bolt", "heal", "levelup", "chest", "door",
+           "encounter", "run", "die", "buy", "save", "miss", "step", "quake")
+
+    def _work(self):
+        todo = list(self.PREWARM)
+        for n in self.SFX:
             self._sfx(n)
+        while True:
+            with self.lock:
+                name = self.requests.pop(0) if self.requests else None
+            if name is None and todo:
+                name = todo.pop(0)
+            if name is not None:
+                self._render_music(name)
+                continue
+            self.wake.wait(1.0)
+            self.wake.clear()
+
+    def ready(self, name):
+        with self.lock:
+            return name in self.pending
 
     def _render_music(self, name):
         with self.lock:
@@ -374,16 +415,19 @@ class Audio:
         return snd
 
     def _sfx(self, name):
-        if name not in self.sounds:
+        snd = self.sounds.get(name)
+        if snd is None:
             snd = self.synth.to_sound(render_sfx(self.synth, name))
             self.sounds[name] = snd
-        return self.sounds[name]
+        return snd
 
     def sfx(self, name):
         if not self.enabled:
             return
         try:
-            snd = self._sfx(name)
+            snd = self.sounds.get(name)
+            if snd is None:
+                return
             snd.set_volume(self.sfx_vol)
             snd.play()
         except pygame.error:
@@ -393,8 +437,27 @@ class Audio:
         if not self.enabled or name == self.current:
             return
         self.current = name
+        self.channel.fadeout(250)
+        self.wanted = (name, loop)
+        if not self.ready(name):
+            with self.lock:
+                if name in self.requests:
+                    self.requests.remove(name)
+                self.requests.insert(0, name)
+            self.wake.set()
+        self.update()
+
+    def update(self):
+        """Start the wanted track once it has been synthesized (called every frame)."""
+        if not self.enabled or not self.wanted:
+            return
+        name, loop = self.wanted
+        if not self.ready(name):
+            return
+        self.wanted = None
         try:
-            snd = self._render_music(name)
+            with self.lock:
+                snd = self.pending[name]
             self.channel.stop()
             snd.set_volume(self.music_vol)
             self.channel.play(snd, loops=-1 if loop else 0, fade_ms=300)
@@ -408,6 +471,7 @@ class Audio:
 
     def stop_music(self, fade=400):
         self.current = None
+        self.wanted = None
         if self.enabled:
             self.channel.fadeout(fade)
 

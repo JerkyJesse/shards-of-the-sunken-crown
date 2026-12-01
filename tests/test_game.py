@@ -352,6 +352,42 @@ def test_full_story():
     run_until(g, lambda: g.scene.__class__.__name__ == "TitleScene", 20000, every=2)
 
 
+def test_menus_and_shops():
+    from rpg.scenes.world import WorldScene
+    from rpg.scenes.menu import MenuScene
+    from rpg.scenes.shop import ShopScene
+    from helpers import UP, DOWN, LEFT, RIGHT
+    g = game()
+    g.state = fresh_state(12, ("kael", "lyra", "brom"))
+    g.state.add_item("hi_potion", 3)
+    g.state.add_item("steel_blade", 1)
+    g.state.add_item("phoenix_feather", 1)
+    g.state.bestiary.update(["slime", "magma_wyrm", "drowned_king"])
+    g.state.party[1].hp = 10
+    g.state.party[2].hp = 0
+    g.state.map_id, g.state.pos = "brinehollow", (15, 10)
+    g.reset(WorldScene(g))
+    for idx in range(8):
+        if idx == 6:
+            continue
+        g.push(MenuScene(g))
+        m = g.scene
+        m.main.index = idx
+        step(g, 1, [key(Z)])
+        for k in (DOWN, RIGHT, Z, DOWN, Z, LEFT, UP, Z, X, X, X):
+            step(g, 2, [key(k)])
+        while g.scene is not g.stack[0]:
+            step(g, 2, [key(X)])
+            if isinstance(g.scene, MenuScene) and not g.scene.sub:
+                step(g, 2, [key(X)])
+    for shop in db.SHOPS:
+        g.push(ShopScene(g, shop))
+        for k in (Z, Z, RIGHT, Z, X, DOWN, Z, Z, Z, X, X):
+            step(g, 2, [key(k)])
+        assert not isinstance(g.scene, ShopScene)
+    assert g.state.gold >= 0
+
+
 def test_walk_and_warp():
     from rpg.scenes.world import WorldScene
     g = game()

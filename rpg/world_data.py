@@ -279,6 +279,20 @@ def build_overworld():
                                                                           "best gear. And I have it.")
                                              + [("shop", "camp_trader")])]),
         crystal(48, 19),
+        chest("ow_chest1", 5, 27, "swift_boots", 1),
+        chest("ow_chest2", 58, 26, "guard_amulet", 1),
+        chest("ow_chest3", 60, 12, "hi_ether", 2),
+        chest("ow_chest4", 34, 44, "phoenix_feather", 2),
+        chest("ow_chest5", 24, 10, "power_ring", 1),
+        boss("kraken", 44, 40, "horror",
+             say(None, "A vast, ancient shape stirs in the tidal pool. Dozens of eyes open at once.",
+                 "This is no servant of the King. It is far older... and far stronger.")
+             + [("choice", "Challenge the Elder Kraken?",
+                 [("Fight!", [("battle", "elder_kraken", True, "beach", "final"), ("flag", "boss_kraken"),
+                              ("say", None, "The Elder Kraken sinks beneath the waves, leaving a shimmering pearl."),
+                              ("give", "kraken_pearl", 1)]),
+                  ("Back away", [("say", None, "You slowly back away. Perhaps when you are stronger...")])])],
+             show="!boss_kraken"),
     ]
     zones = [(0, 0, 30, 48, "field_1"), (30, 21, 34, 27, "field_2"), (30, 0, 14, 21, "field_3"),
              (44, 0, 20, 21, "field_4")]

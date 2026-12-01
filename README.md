@@ -10,6 +10,7 @@ A complete classic-style 2D JRPG written from scratch in **Python + pygame**. Ev
 | ![Overworld](docs/overworld.png) | ![Dungeon](docs/dungeon.png) |
 | ![Battle](docs/battle.png) | ![Boss](docs/boss.png) |
 | ![Menu](docs/menu.png) | ![Shop](docs/shop.png) |
+| ![Bestiary](docs/bestiary.png) | |
 
 ## Download & Play (Windows)
 
@@ -44,11 +45,14 @@ Requires Python 3.9+ and pygame 2.x. Nothing else.
 - **A full adventure, start to finish** — a prologue, 9 hand-built areas (village, port town, overworld, 5 dungeons), 6 boss fights, a final battle and an ending with credits. Roughly 2–4 hours to finish.
 - **Party of three** — Kael the Warrior, Lyra the Mage and Brom the Cleric, each with their own stat growth, gear types and 7–10 learnable skills up to level 30.
 - **Turn-based battles** — attack, skills, items, defend and run; turn order by agility; elemental weaknesses, resistances and absorption; poison, sleep and stun; buffs and regen; critical hits; damage numbers, particle effects and screen shake.
-- **31 monster types + bosses** — each drawn procedurally, with their own skills and AI.
+- **31 monsters and bosses** — each drawn procedurally, with their own skills and AI.
 - **Exploration** — smooth tile movement with a following party, wandering NPCs, chests, locked gates, story-gated paths, random encounters by region, save crystals that heal, cave lighting.
 - **Story & side quests** — main quest with five shards, plus side quests (*A Flower for Nell*, *The Lost Locket*, *Bandits on the Road*) and a quest log.
 - **Economy** — 5 shops, buy/sell with quantity, equipment comparison, inns.
-- **Menus** — items, skills (heal outside battle), equipment with stat preview, status, quests, 3 save slots, music/sound volume.
+- **Menus** — items, skills (heal outside battle), equipment with stat preview, status, quests, bestiary, 3 save slots.
+- **Bestiary** — every monster you defeat is recorded with its stats, weaknesses, resistances and drops.
+- **Options** — music/sound volume plus Normal/Fast/Turbo battle speed and text speed, saved between sessions.
+- **Secrets** — hidden treasure chests scattered across the overworld and an optional superboss far stronger than the Drowned King, guarding a legendary accessory.
 - **Procedural chiptune soundtrack** — 12 looping tracks (title, town, overworld, dungeon, cave, ice, keep, battle, boss, final boss, ending) plus jingles and ~20 sound effects, synthesized with the Python standard library.
 
 ## Walkthrough hints (spoiler-light)

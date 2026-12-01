@@ -475,7 +475,7 @@ def build_tiles():
         "flowers": [t_flowers(i) for i in range(2)],
         "tallgrass": [t_tallgrass(i) for i in range(2)],
         "tree": [t_tree(i) for i in range(2)],
-        "pine": [t_tree(i, t_grass(i, (60, 130, 70)), "pine") for i in range(2)],
+        "pine": [t_tree(i, t_grass(i), "pine") for i in range(2)],
         "snowpine": [t_tree(i, snow, "pine") for i in range(2)],
         "deadtree": [t_tree(i, cave, "pine") for i in range(1)],
         "water": [t_water(f) for f in range(8)],

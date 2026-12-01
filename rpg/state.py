@@ -132,6 +132,7 @@ class GameState:
         self.steps = 0
         self.opened = set()
         self.battles_won = 0
+        self.bestiary = set()
 
     # inventory -----------------------------------------------------------
     def add_item(self, item, n=1):
@@ -226,7 +227,8 @@ class GameState:
                 "gold": self.gold, "flags": sorted(self.flags), "counters": self.counters,
                 "quests": self.quests, "map_id": self.map_id, "pos": list(self.pos), "facing": self.facing,
                 "play_time": self.play_time, "steps": self.steps, "opened": sorted(self.opened),
-                "battles_won": self.battles_won, "saved_at": time.strftime("%Y-%m-%d %H:%M")}
+                "battles_won": self.battles_won, "bestiary": sorted(self.bestiary),
+                "saved_at": time.strftime("%Y-%m-%d %H:%M")}
 
     @classmethod
     def from_dict(cls, d):
@@ -244,6 +246,7 @@ class GameState:
         g.steps = d.get("steps", 0)
         g.opened = set(d.get("opened", []))
         g.battles_won = d.get("battles_won", 0)
+        g.bestiary = {e for e in d.get("bestiary", []) if e in db.ENEMIES}
         return g
 
 

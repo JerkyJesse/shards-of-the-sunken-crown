@@ -520,7 +520,7 @@ class WorldScene(Scene):
             veil.fill((255, 255, 255))
             veil.set_alpha(int(160 * min(1.0, self.flash)))
             surf.blit(veil, (0, 0))
-        if self.banner > 0:
+        if self.banner > 0 and self.game.scene is self:
             a = min(1.0, self.banner)
             name = self.map["name"]
             w = ui.text_width(name, 16) + 40

@@ -14,8 +14,8 @@ class MenuScene(Scene):
     def __init__(self, game):
         super().__init__(game)
         self.st = game.state
-        self.main = ui.Menu(["Items", "Skills", "Equip", "Status", "Quests", "Save", "Options", "Quit"],
-                            (S.VIEW_W - 108, 8, 100, 152), row_h=17)
+        self.main = ui.Menu(["Items", "Skills", "Equip", "Status", "Quests", "Bestiary", "Save", "Options", "Quit"],
+                            (S.VIEW_W - 108, 8, 100, 166), row_h=17)
         self.sub = None
 
     def handle_event(self, ev):
@@ -44,11 +44,13 @@ class MenuScene(Scene):
         elif i == 4:
             self.sub = QuestPanel(self)
         elif i == 5:
+            self.sub = BestiaryPanel(self)
+        elif i == 6:
             from .saveload import SaveLoadScene
             self.game.push(SaveLoadScene(self.game, "save"))
-        elif i == 6:
-            self.sub = OptionsPanel(self)
         elif i == 7:
+            self.sub = OptionsPanel(self)
+        elif i == 8:
             from .common import ChoiceScene
             self.quit_choice = ChoiceScene(self.game, "Return to the title screen? Unsaved progress will be lost.",
                                            ["Quit to Title", "Cancel"])
@@ -79,20 +81,20 @@ class MenuScene(Scene):
             nxt = m.xp_to_next()
             ui.text(surf, f"Next {nxt}" if nxt else "MAX", (party_box.x + 224, y + 28), S.UI_TEXT, 12)
         self.main.draw(surf)
-        info = pygame.Rect(S.VIEW_W - 108, 166, 100, 146)
+        info = pygame.Rect(S.VIEW_W - 108, 180, 100, 132)
         ui.window(surf, info)
-        ui.text(surf, "Gold", (info.x + 10, info.y + 8), S.UI_DIM, 12)
-        ui.text(surf, str(self.st.gold), (info.right - 10, info.y + 22), S.UI_HILITE, 14, right=True)
-        ui.text(surf, "Time", (info.x + 10, info.y + 42), S.UI_DIM, 12)
-        ui.text(surf, fmt_time(self.st.play_time), (info.right - 10, info.y + 56), S.UI_TEXT, 14, right=True)
-        ui.text(surf, "Shards", (info.x + 10, info.y + 76), S.UI_DIM, 12)
+        ui.text(surf, "Gold", (info.x + 10, info.y + 6), S.UI_DIM, 12)
+        ui.text(surf, str(self.st.gold), (info.right - 10, info.y + 18), S.UI_HILITE, 14, right=True)
+        ui.text(surf, "Time", (info.x + 10, info.y + 36), S.UI_DIM, 12)
+        ui.text(surf, fmt_time(self.st.play_time), (info.right - 10, info.y + 48), S.UI_TEXT, 14, right=True)
+        ui.text(surf, "Shards", (info.x + 10, info.y + 68), S.UI_DIM, 12)
         for k in range(5):
             col = (255, 220, 90) if self.st.has(f"shard_{k + 1}") else (60, 60, 80)
             x = info.x + 14 + k * 16
-            y = info.y + 96
+            y = info.y + 86
             pygame.draw.polygon(surf, col, [(x + 5, y), (x + 10, y + 7), (x + 5, y + 14), (x, y + 7)])
         from ..world_data import get_map
-        ui.text(surf, get_map(self.st.map_id)["name"], (info.centerx, info.y + 122), S.UI_DIM, 11, center=True)
+        ui.text(surf, get_map(self.st.map_id)["name"], (info.centerx, info.y + 112), S.UI_DIM, 11, center=True)
 
 
 class Panel:
@@ -498,23 +500,93 @@ class QuestPanel(Panel):
             y += 4
 
 
-class OptionsPanel(Panel):
+class BestiaryPanel(Panel):
     def __init__(self, menu):
         super().__init__(menu)
-        self.list = ui.Menu(["Music Volume", "Sound Volume", "Back"], (100, 100, 280, 80), row_h=20)
+        order = sorted(db.ENEMIES, key=lambda e: (db.ENEMIES[e]["level"], db.ENEMIES[e]["name"]))
+        self.ids = order
+        opts = [(db.ENEMIES[e]["name"] if e in self.st.bestiary else "???", e in self.st.bestiary) for e in order]
+        self.list = ui.Menu(opts, (8, 30, 170, S.VIEW_H - 38), row_h=16)
+
+    def handle_event(self, ev):
+        r = self.list.handle(ev, self.game.audio)
+        if r and r[0] == "cancel":
+            self.close()
+
+    def draw(self, surf):
+        from .. import assets
+        r = pygame.Rect(8, 6, 170, 22)
+        ui.window(surf, r)
+        ui.text(surf, f"Bestiary {len(self.st.bestiary)}/{len(self.ids)}", (r.centerx, r.y + 4), S.UI_HILITE, 13,
+                center=True)
+        self.list.draw(surf)
+        box = pygame.Rect(186, 6, S.VIEW_W - 194, S.VIEW_H - 14)
+        ui.window(surf, box)
+        eid = self.ids[self.list.index]
+        if eid not in self.st.bestiary:
+            ui.text(surf, "Not yet defeated.", (box.centerx, box.centery), S.UI_DIM, 14, center=True)
+            return
+        e = db.ENEMIES[eid]
+        img = assets.enemy_image(e["sprite"], e.get("palette", 0), e["boss"])
+        scale = min(1.0, 110 / img.get_height(), 150 / img.get_width())
+        if scale < 1.0:
+            img = pygame.transform.scale(img, (int(img.get_width() * scale), int(img.get_height() * scale)))
+        surf.blit(img, (box.right - img.get_width() - 14, box.y + 30))
+        ui.text(surf, e["name"] + ("  (BOSS)" if e["boss"] else ""), (box.x + 12, box.y + 10), S.UI_HILITE, 15)
+        rows = [("Level", e["level"]), ("HP", e["hp"]), ("Attack", e["atk"]), ("Defense", e["def"]),
+                ("Magic", e["mag"]), ("Resist", e["res"]), ("Agility", e["agi"]), ("EXP", e["xp"]),
+                ("Gold", e["gold"])]
+        for i, (lab, v) in enumerate(rows):
+            y = box.y + 34 + i * 16
+            ui.text(surf, lab, (box.x + 12, y), S.UI_DIM, 13)
+            ui.text(surf, str(v), (box.x + 110, y), S.UI_TEXT, 13, right=True)
+        y = box.y + 186
+        for lab, key, col in (("Weak", "weak", (255, 140, 140)), ("Resists", "resist", S.UI_TEXT),
+                              ("Absorbs", "absorb", (120, 255, 140))):
+            vals = ", ".join(x.title() for x in e[key]) or "-"
+            ui.text(surf, f"{lab}: {vals}", (box.x + 12, y), col, 13)
+            y += 16
+        drops = ", ".join(db.ITEMS[i]["name"] for i, _ in e["drops"]) or "-"
+        ui.text(surf, f"Drops: {drops}", (box.x + 12, y), S.UI_TEXT, 13)
+
+
+class OptionsPanel(Panel):
+    SPEEDS = [(1.0, "Normal"), (1.6, "Fast"), (2.5, "Turbo")]
+
+    def __init__(self, menu):
+        super().__init__(menu)
+        self.list = ui.Menu(["Music Volume", "Sound Volume", "Battle Speed", "Text Speed", "Back"],
+                            (90, 80, 300, 110), row_h=20)
+
+    def cycle(self, key, d):
+        opts = self.game.options
+        vals = [v for v, _ in self.SPEEDS]
+        cur = min(range(len(vals)), key=lambda i: abs(vals[i] - opts.get(key, 1.0)))
+        opts[key] = vals[(cur + d) % len(vals)]
 
     def handle_event(self, ev):
         a = self.game.audio
+        opts = self.game.options
         d = key_dir(ev)
         if d and d[0]:
-            if self.list.index == 0:
+            i = self.list.index
+            if i == 0:
                 a.set_music_volume(round(a.music_vol + d[0] * 0.1, 1))
-            elif self.list.index == 1:
+                opts["music"] = a.music_vol
+            elif i == 1:
                 a.sfx_vol = max(0.0, min(1.0, round(a.sfx_vol + d[0] * 0.1, 1)))
+                opts["sfx"] = a.sfx_vol
+                a.sfx("cursor")
+            elif i == 2:
+                self.cycle("battle_speed", d[0])
+                a.sfx("cursor")
+            elif i == 3:
+                self.cycle("text_speed", d[0])
                 a.sfx("cursor")
             return
         r = self.list.handle(ev, a)
-        if r and (r[0] == "cancel" or (r[0] == "select" and r[1] == 2)):
+        if r and (r[0] == "cancel" or (r[0] == "select" and r[1] == 4)):
+            S.save_options(opts)
             self.close()
 
     def draw(self, surf):
@@ -522,6 +594,11 @@ class OptionsPanel(Panel):
         a = self.game.audio
         for i, v in enumerate((a.music_vol, a.sfx_vol)):
             y = self.list.rect.y + 9 + i * 20
-            ui.bar(surf, (self.list.rect.x + 150, y, 110, 8), v, S.UI_HILITE)
-        ui.text(surf, "Left/Right to adjust.  F11 toggles fullscreen.", (S.VIEW_W // 2, 190), S.UI_DIM, 12,
+            ui.bar(surf, (self.list.rect.x + 160, y, 120, 8), v, S.UI_HILITE)
+        for i, key in enumerate(("battle_speed", "text_speed")):
+            y = self.list.rect.y + 7 + (i + 2) * 20
+            v = self.game.options.get(key, 1.0)
+            label = min(self.SPEEDS, key=lambda s: abs(s[0] - v))[1]
+            ui.text(surf, f"< {label} >", (self.list.rect.x + 220, y), S.UI_HILITE, 14, center=True)
+        ui.text(surf, "Left/Right to adjust.  F11 toggles fullscreen.", (S.VIEW_W // 2, 200), S.UI_DIM, 12,
                 center=True)

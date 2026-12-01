@@ -96,7 +96,10 @@ class Game:
         self.fade_dir = 0
         self.fade_cb = None
         from . import audio, assets
+        self.options = S.load_options() if not headless else dict(S.DEFAULT_OPTIONS)
         self.audio = audio.Audio(enabled=not headless)
+        self.audio.music_vol = self.options["music"]
+        self.audio.sfx_vol = self.options["sfx"]
         assets.init()
         try:
             pygame.display.set_icon(assets.icon())
@@ -172,6 +175,7 @@ class Game:
                 self.fade_dir = 0
         if self.scene:
             self.scene.update(dt)
+        self.audio.update()
         self.render()
 
     def render(self):

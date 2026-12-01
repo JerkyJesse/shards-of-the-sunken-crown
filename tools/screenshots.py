@@ -73,6 +73,12 @@ def main():
     g.push(MenuScene(g))
     step(g, 20)
     save(g, "menu.png")
+    g.state.bestiary.update(["slime", "rat", "crab", "wolf", "sprite", "spider", "thornmother", "salamander"])
+    g.scene.main.index = 5
+    step(g, 1, [key(Z)])
+    g.scene.sub.list.index = 9
+    step(g, 5)
+    save(g, "bestiary.png")
     g.reset(WorldScene(g))
     g.push(ShopScene(g, "camp_trader"))
     step(g, 2, [key(Z)])

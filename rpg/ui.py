@@ -61,7 +61,7 @@ def wrap(s, width, size=14):
 _win_cache = {}
 
 
-def window(surf, rect, alpha=235):
+def window(surf, rect, alpha=248):
     rect = pygame.Rect(rect)
     key = (rect.width, rect.height, alpha)
     box = _win_cache.get(key)

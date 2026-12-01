@@ -812,6 +812,7 @@ class BattleScene(Scene):
             p.defending = False
         self.st.gold += gold
         self.st.battles_won += 1
+        self.st.bestiary.update(e.enemy_id for e in self.enemies)
         self.mode = "victory_wait"
         lines = [f"Victory! Gained {xp} EXP and {gold} gold."]
         for item in drops:
@@ -860,6 +861,7 @@ class BattleScene(Scene):
 
     # -------------------------------------------------------------- update/draw
     def update(self, dt):
+        dt *= getattr(self.game, "options", {}).get("battle_speed", 1.0)
         self.time += dt
         if self.mode == "intro":
             self.intro_t += dt

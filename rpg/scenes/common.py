@@ -36,9 +36,10 @@ class DialogueScene(Scene):
 
     def update(self, dt):
         if self.shown < self.page_len():
-            self.shown += dt * self.CPS
+            speed = self.CPS * getattr(self.game, "options", {}).get("text_speed", 1.0)
+            self.shown += dt * speed
             if pygame.key.get_pressed()[pygame.K_LSHIFT]:
-                self.shown += dt * self.CPS * 3
+                self.shown += dt * speed * 3
 
     def draw(self, surf):
         ui.window(surf, self.rect)

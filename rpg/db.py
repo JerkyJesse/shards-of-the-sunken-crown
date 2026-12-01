@@ -215,6 +215,9 @@ ITEMS = {
                         "immune": ["poison", "sleep"]},
     "heros_crest": {"name": "Hero's Crest", "type": "acc", "cat": "acc", "price": 0,
                     "stats": {"atk": 8, "def": 8, "mag": 8, "res": 8, "agi": 8, "hp": 50}},
+    "kraken_pearl": {"name": "Kraken Pearl", "type": "acc", "cat": "acc", "price": 0,
+                     "stats": {"hp": 80, "atk": 12, "def": 12, "mag": 12, "res": 12, "agi": 10},
+                     "immune": ["poison", "sleep", "stun"]},
     "lucky_locket": {"name": "Mira's Locket", "type": "acc", "cat": "acc", "price": 0,
                      "stats": {"hp": 30, "res": 6, "agi": 4}},
 }
@@ -240,7 +243,7 @@ ENEMIES = {
     "spider": E("Giant Spider", "spider", 4, 44, 15, 7, 3, 5, 10, 18, 14, skills=[("poison_fang", 3), ("web", 1)],
                 weak=["fire"], drops=[("antidote", 0.3)]),
     "goblin": E("Goblin", "goblin", 4, 48, 16, 8, 2, 4, 9, 20, 22, skills=[("e_steal", 1)], drops=[("potion", 0.3)]),
-    "thornmother": E("Thornmother", "thornmother", 7, 420, 22, 10, 18, 12, 10, 220, 300,
+    "thornmother": E("Thornmother", "thornmother", 7, 560, 22, 10, 18, 12, 10, 220, 300,
                      skills=[("vine_lash", 3), ("spore", 1), ("e_heal", 1), ("e_toxic", 1)],
                      weak=["fire"], resist=["earth", "water"], boss=True, immune=["sleep", "stun"],
                      drops=[("hi_potion", 1.0)]),
@@ -306,6 +309,12 @@ ENEMIES = {
                       immune=["sleep", "stun", "poison"]),
 }
 
+ENEMIES["elder_kraken"] = E("Elder Kraken", "horror", 32, 9800, 84, 38, 70, 38, 22, 9000, 6000,
+                           skills=[("e_maelstrom", 3), ("e_crush", 2), ("e_toxic", 1), ("e_tide", 2), ("e_gaze", 1),
+                                   ("e_heal", 1)],
+                           weak=["bolt"], absorb=["water"], resist=["dark", "ice"], boss=True,
+                           immune=["sleep", "stun", "poison"])
+
 # encounter groups -> list of enemy ids
 ENCOUNTERS = {
     "field_1": [["slime"], ["slime", "slime"], ["rat", "slime"], ["rat", "rat"], ["crab"]],
@@ -332,6 +341,7 @@ BOSS_GROUPS = {
     "frost_lich": ["acolyte", "frost_lich", "acolyte"],
     "drowned_king": ["drowned_king"],
     "bandit_chief": ["bandit", "bandit_chief", "bandit"],
+    "elder_kraken": ["elder_kraken"],
 }
 
 SHOPS = {
