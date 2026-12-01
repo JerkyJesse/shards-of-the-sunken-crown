@@ -42,6 +42,12 @@ def main():
     g.reset(WorldScene(g))
     step(g, 100)
     save(g, "overworld.png")
+    g.state.map_id, g.state.pos = "overworld", (13, 35)
+    g.reset(WorldScene(g))
+    step(g, 100)
+    g.scene.show_map = True
+    step(g, 2)
+    save(g, "worldmap.png")
 
     g.state = fresh_state(14, ("kael", "lyra", "brom"))
     g.state.map_id, g.state.pos = "emberdeep", (21, 22)

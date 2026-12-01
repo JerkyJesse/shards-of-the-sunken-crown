@@ -191,6 +191,7 @@ class WorldScene(Scene):
         self.anim_t = 0.0
         self.encounter_steps = 20
         self.pending_battle = None
+        self.show_map = False
         self.load_map(game.state.map_id, *game.state.pos, game.state.facing, initial=True)
 
     # -- map management ----------------------------------------------------
@@ -336,11 +337,21 @@ class WorldScene(Scene):
 
     # -- loop --------------------------------------------------------------------
     def handle_event(self, ev):
+        if self.show_map:
+            if ev.type == pygame.KEYDOWN and ev.key in (pygame.K_m, pygame.K_x, pygame.K_ESCAPE, pygame.K_z,
+                                                        pygame.K_RETURN):
+                self.show_map = False
+                self.game.audio.sfx("cancel")
+            return
         if self.runner or self.player.moving:
             if ev.type == pygame.KEYDOWN and ev.key in MENU_KEYS:
                 return
             if not self.runner and is_confirm(ev):
                 self.queued_interact = True
+            return
+        if ev.type == pygame.KEYDOWN and ev.key == pygame.K_m:
+            self.show_map = True
+            self.game.audio.sfx("confirm")
             return
         if is_confirm(ev):
             self.interact()
@@ -356,7 +367,7 @@ class WorldScene(Scene):
         self.banner = max(0.0, self.banner - dt)
         self.shake = max(0.0, self.shake - dt)
         self.flash = max(0.0, self.flash - dt * 1.5)
-        if self.game.busy:
+        if self.game.busy or self.show_map:
             return
         if self.pending_battle:
             sc, self.pending_battle = self.pending_battle, None
@@ -399,6 +410,11 @@ class WorldScene(Scene):
             e.advance(dt * 3.0)
             return
         if not e.data.get("wander"):
+            e.wander_t -= dt
+            if e.wander_t <= 0:
+                e.wander_t = random.uniform(3.0, 7.0)
+                if random.random() < 0.5:
+                    e.dir = random.choice(("down", "left", "right", e.data.get("dir", "down")))
             return
         e.wander_t -= dt
         if e.wander_t > 0:
@@ -509,17 +525,20 @@ class WorldScene(Scene):
         drawables.append((py, assets.sprite(self.player.sprite, self.player.dir, self.player.frame()), px, py - 2))
         drawables.sort(key=lambda d: d[0])
         for _, img, x, y in drawables:
-            shadow = pygame.Rect(int(x - cx) + 3, int(y - cy) + img.get_height() - 3, img.get_width() - 6, 4)
             if img.get_width() <= 20:
-                pygame.draw.ellipse(surf, (0, 0, 0, 80), shadow)
+                surf.blit(self.shadow_img(), (int(x - cx) + 3, int(y - cy) + img.get_height() - 4))
             surf.blit(img, (int(x - cx), int(y - cy)))
         if self.map.get("bg") in ("cave", "ember", "keep") and not self.map.get("overworld"):
             self.draw_light(surf, px - cx + T / 2, py - cy + T / 2)
+        if self.map.get("overworld") and self.game.scene is self and not self.player.moving:
+            self.draw_location_label(surf, cx, cy)
         if self.flash > 0:
             veil = pygame.Surface((S.VIEW_W, S.VIEW_H))
             veil.fill((255, 255, 255))
             veil.set_alpha(int(160 * min(1.0, self.flash)))
             surf.blit(veil, (0, 0))
+        if self.show_map:
+            self.draw_minimap(surf)
         if self.banner > 0 and self.game.scene is self:
             a = min(1.0, self.banner)
             name = self.map["name"]
@@ -529,6 +548,63 @@ class WorldScene(Scene):
             ui.text(surf, name, (r.centerx, r.y + 5), S.UI_HILITE, 16, center=True)
 
     _light_cache = {}
+    _minimap_cache = {}
+    _shadow = None
+
+    @classmethod
+    def shadow_img(cls):
+        if cls._shadow is None:
+            cls._shadow = pygame.Surface((10, 4), pygame.SRCALPHA)
+            pygame.draw.ellipse(cls._shadow, (0, 0, 0, 70), cls._shadow.get_rect())
+        return cls._shadow
+
+    def minimap_surface(self):
+        mid = self.map["id"]
+        if mid not in self._minimap_cache:
+            scale = max(1, min(240 // self.w, 190 // self.h))
+            s = pygame.Surface((self.w * scale, self.h * scale))
+            colors = {}
+            for y, row in enumerate(self.grid):
+                for x, ch in enumerate(row):
+                    if ch not in colors:
+                        colors[ch] = pygame.transform.average_color(assets.tile(LEGEND.get(ch, "void"), 0, 0))[:3]
+                    s.fill(colors[ch], (x * scale, y * scale, scale, scale))
+            self._minimap_cache[mid] = (s, scale)
+        return self._minimap_cache[mid]
+
+    def draw_minimap(self, surf):
+        mm, scale = self.minimap_surface()
+        frame = pygame.Rect(0, 0, mm.get_width() + 16, mm.get_height() + 46)
+        frame.center = (S.VIEW_W // 2, S.VIEW_H // 2)
+        ui.window(surf, frame)
+        ui.text(surf, self.map["name"], (frame.centerx, frame.y + 6), S.UI_HILITE, 13, center=True)
+        ox, oy = frame.x + 8, frame.y + 24
+        surf.blit(mm, (ox, oy))
+        for e in self.visible:
+            if e.type == "warp" and self.map.get("overworld"):
+                pygame.draw.rect(surf, (255, 230, 90), (ox + e.x * scale - 1, oy + e.y * scale - 1, scale + 2,
+                                                        scale + 2), 1)
+            elif e.type == "boss":
+                pygame.draw.rect(surf, (255, 70, 70), (ox + e.x * scale, oy + e.y * scale, scale + 1, scale + 1))
+            elif e.type == "save":
+                pygame.draw.rect(surf, (120, 220, 255), (ox + e.x * scale, oy + e.y * scale, scale + 1, scale + 1))
+        if int(self.anim_t * 4) % 2 == 0:
+            pygame.draw.rect(surf, (255, 255, 255), (ox + self.player.x * scale - 1, oy + self.player.y * scale - 1,
+                                                     scale + 2, scale + 2))
+        ui.text(surf, "M / X: close", (frame.right - 8, frame.bottom - 16), S.UI_DIM, 11, right=True)
+
+    def draw_location_label(self, surf, cx, cy):
+        for e in self.visible:
+            if e.type != "warp" or abs(e.x - self.player.x) + abs(e.y - self.player.y) > 2:
+                continue
+            name = get_map(e.data["to"])["name"]
+            w = ui.text_width(name, 12) + 12
+            r = pygame.Rect(e.x * T - cx + T // 2 - w // 2, e.y * T - cy - 20, w, 16)
+            r.clamp_ip(surf.get_rect())
+            pygame.draw.rect(surf, (20, 24, 56), r, border_radius=3)
+            pygame.draw.rect(surf, S.UI_BORDER, r, 1, border_radius=3)
+            ui.text(surf, name, (r.centerx, r.y + 1), S.UI_HILITE, 12, center=True)
+            break
 
     def draw_light(self, surf, lx, ly):
         theme = self.map.get("bg")

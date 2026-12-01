@@ -10,7 +10,7 @@ A complete classic-style 2D JRPG written from scratch in **Python + pygame**. Ev
 | ![Overworld](docs/overworld.png) | ![Dungeon](docs/dungeon.png) |
 | ![Battle](docs/battle.png) | ![Boss](docs/boss.png) |
 | ![Menu](docs/menu.png) | ![Shop](docs/shop.png) |
-| ![Bestiary](docs/bestiary.png) | |
+| ![Bestiary](docs/bestiary.png) | ![World map](docs/worldmap.png) |
 
 ## Download & Play (Windows)
 
@@ -38,6 +38,7 @@ Requires Python 3.9+ and pygame 2.x. Nothing else.
 | Talk / Confirm | Z, Enter, Space |
 | Cancel / Back | X, Esc, Backspace |
 | Open menu | C, Esc, Tab |
+| World map | M |
 | Fullscreen | F11 |
 
 ## Features
@@ -89,10 +90,10 @@ tools/                  exe build script, icon generator, balance probe, map ren
 
 ```bash
 cd tests
-python test_game.py     # or: python -m pytest
+python run_all.py       # or: python -m pytest
 ```
 
-The suite runs fully headless (SDL dummy drivers). It validates every map and script, auto-plays every encounter group and every boss, executes every NPC dialogue, round-trips saves, and plays the entire critical path from the opening scene to the ending.
+The suite runs fully headless (SDL dummy drivers). It validates every map and script, proves every chest, NPC, boss and exit is reachable on foot (and that story gates really seal off later areas), auto-plays every encounter group and every boss, executes every NPC dialogue, round-trips saves, and plays the entire critical path from the opening scene to the ending.
 
 ## Build the executable
 
@@ -102,6 +103,10 @@ python tools/build_exe.py
 ```
 
 Produces `dist/ShardsOfTheSunkenCrown.exe` (single file, windowed).
+
+## Credits
+
+Designed, written, tested and shipped end-to-end by Claude (Anthropic) working autonomously in Google Antigravity — code, pixel art generators, music synthesizer, story and test suite.
 
 ## License
 

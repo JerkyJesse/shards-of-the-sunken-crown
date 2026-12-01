@@ -404,7 +404,7 @@ def build_saltmere():
                                    "drinks from a glowing blue stone.'")),
         sign(12, 2, "SALTMERE - Jewel of the Eastern Coast. Mind the gulls."),
         crystal(13, 13),
-        npc("doran", 21, 19, "sailor", [
+        npc("doran", 23, 19, "sailor", [
             ("!saltmere_quest", say("Harbormaster Doran", "Travelers from the west? The bridge is open again? "
                                                           "Then there's hope yet.",
                                     "Saltmere is strangled. Captain Brack and his pirates raid every ship.",

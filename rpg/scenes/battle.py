@@ -925,6 +925,9 @@ class BattleScene(Scene):
             if e.status and e.alive:
                 tags = " ".join(db.STATUS_NAMES[s] for s in sorted(e.status))
                 ui.text(surf, tags, (e.pos[0], e.rect.bottom + 2), (220, 150, 255), 11, center=True)
+            if e.alive and e.enemy_id in self.st.bestiary:
+                bw = min(60, e.rect.width)
+                ui.bar(surf, (e.pos[0] - bw // 2, e.rect.bottom + 14, bw, 4), e.hp / max(1, e.max_hp), S.HP_COL)
         for i, p in enumerate(self.party):
             pose = "dead" if not p.alive else ("attack" if p.offset else "idle")
             img = assets.battle_hero(p.ref.sprite, pose)
