@@ -13,7 +13,8 @@ T = S.TILE
 DIRS = {(0, -1): "up", (0, 1): "down", (-1, 0): "left", (1, 0): "right"}
 VEC = {v: k for k, v in DIRS.items()}
 BLOCKING = {"npc", "chest", "save", "barrier", "boss", "sign", "door", "pickup"}
-ITEM_QUEST_HOOKS = {"lost_locket": ("locket", 0, 1), "moonpetal": ("moonpetal", 0, 1)}
+ITEM_QUEST_HOOKS = {"lost_locket": ("locket", 0, 1), "moonpetal": ("moonpetal", 0, 1),
+                    "treasure_map": ("treasure", -1, 0)}
 
 
 class Actor:
@@ -105,7 +106,7 @@ class ScriptRunner:
                 hook = ITEM_QUEST_HOOKS.get(item)
                 if hook and st.quest_stage(hook[0]) == hook[1]:
                     st.set_quest(hook[0], hook[2])
-                    yield Toast(g, f"Quest updated: {db.QUESTS[hook[0]]['name']}", 1.8)
+                    yield Toast(g, f"{'New quest' if hook[1] < 0 else 'Quest updated'}: {db.QUESTS[hook[0]]['name']}", 1.8)
                 self.world.refresh_entities()
             elif op == "take":
                 st.remove_item(cmd[1], cmd[2])

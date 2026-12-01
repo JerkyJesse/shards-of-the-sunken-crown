@@ -48,7 +48,7 @@ Requires Python 3.9+ and pygame 2.x. Nothing else.
 - **Turn-based battles** — attack, skills, items, defend and run; turn order by agility; elemental weaknesses, resistances and absorption; poison, sleep and stun; buffs and regen; critical hits; damage numbers, particle effects and screen shake.
 - **31 monsters and bosses** — each drawn procedurally, with their own skills and AI.
 - **Exploration** — smooth tile movement with a following party, wandering NPCs, chests, locked gates, story-gated paths, random encounters by region, save crystals that heal, cave lighting.
-- **Story & side quests** — main quest with five shards, plus side quests (*A Flower for Nell*, *The Lost Locket*, *Bandits on the Road*) and a quest log.
+- **Story & side quests** — main quest with five shards, plus side quests (*A Flower for Nell*, *The Lost Locket*, *Bandits on the Road*, *X Marks the Spot*) and a quest log.
 - **Economy** — 5 shops, buy/sell with quantity, equipment comparison, inns.
 - **Menus** — items, skills (heal outside battle), equipment with stat preview, status, quests, bestiary, 3 save slots.
 - **Bestiary** — every monster you defeat is recorded with its stats, weaknesses, resistances and drops.

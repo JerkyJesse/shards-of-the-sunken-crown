@@ -171,6 +171,7 @@ ITEMS = {
     "keep_sigil": {"name": "Keep Sigil", "type": "key", "desc": "Unlocks the Sunken Keep's inner sanctum."},
     "moonpetal": {"name": "Moonpetal", "type": "key", "desc": "A glowing flower from Thornwood."},
     "lost_locket": {"name": "Lost Locket", "type": "key", "desc": "A silver locket engraved 'M'."},
+    "treasure_map": {"name": "Pirate Map", "type": "key", "desc": "A stained map in pirate code. A child might read it."},
     "shard_1": {"name": "Verdant Shard", "type": "key", "desc": "First shard of the Sunken Crown."},
     "shard_2": {"name": "Tidal Shard", "type": "key", "desc": "Second shard of the Sunken Crown."},
     "shard_3": {"name": "Ember Shard", "type": "key", "desc": "Third shard of the Sunken Crown."},
@@ -379,6 +380,11 @@ QUESTS = {
         0: "Old Mira in Saltmere lost her locket in the Grotto.",
         1: "Return the locket to Mira.",
         2: "Completed. Mira was overjoyed.",
+    }},
+    "treasure": {"name": "X Marks the Spot", "stages": {
+        0: "A pirate map from the Grotto. The code looks like a children's game... ask Pip in Brinehollow.",
+        1: "Pip says: the cove where the river meets the southern sea, on the western bank. Search the sand.",
+        2: "Completed. Brack's hidden hoard is yours.",
     }},
     "bandits": {"name": "Bandits on the Road", "stages": {
         0: "Defeat the bandit chief camped east of the bridge.",

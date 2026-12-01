@@ -467,7 +467,7 @@ class StatusPanel(Panel):
 class QuestPanel(Panel):
     def __init__(self, menu):
         super().__init__(menu)
-        self.ids = [q for q in ("main", "moonpetal", "locket", "bandits") if self.st.quest_stage(q) >= 0]
+        self.ids = [q for q in db.QUESTS if self.st.quest_stage(q) >= 0]
         self.list = ui.Menu([db.QUESTS[q]["name"] for q in self.ids], (8, 8, 170, S.VIEW_H - 16), row_h=18)
 
     def handle_event(self, ev):

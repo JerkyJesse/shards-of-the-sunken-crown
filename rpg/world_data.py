@@ -160,9 +160,15 @@ def build_brinehollow():
             ("quest:moonpetal==2", say("Hilde", "Nell's fever broke this morning. She keeps asking about you!")),
             (None, say("Hilde", "Moonpetals glow faintly blue. Please hurry...")),
         ], "up"),
-        npc("child", 18, 10, "child", [(None, say("Pip", "When I grow up I'm gonna fight a sea serpent!",
-                                                  "Did you know you can run by holding SHIFT? I'm super fast."))],
-            wander=True),
+        npc("child", 18, 10, "child", [
+            ("quest:treasure==0", say("Pip", "Ooh, a pirate map! Lemme see... It's in Squiggle Code! Easy peasy.",
+                                      "Three waves, a river, and an X on the west side... That's the sandy cove "
+                                      "where the big river meets the south sea!",
+                                      "If you find treasure, you have to tell me EVERYTHING.")
+             + [("quest", "treasure", 1), ("flag", "map_read")]),
+            (None, say("Pip", "When I grow up I'm gonna fight a sea serpent!",
+                                                  "Did you know you can run by holding SHIFT? I'm super fast.")),
+        ], wander=True),
         npc("fisher", 27, 22, "sailor", [(None, say("Old Tamsin", "Fish won't bite. The sea's gone sour.",
                                                     "Forty years I've fished here. Never seen the water this dark.",
                                                     "There's a legend: a keep that sank south of here, with a "
@@ -284,6 +290,11 @@ def build_overworld():
         chest("ow_chest3", 60, 12, "hi_ether", 2),
         chest("ow_chest4", 34, 44, "phoenix_feather", 2),
         chest("ow_chest5", 24, 10, "power_ring", 1),
+        pickup("buried_treasure", 29, 44, say(None, "You dig into the sand where the map's X should be...",
+                                                "Your shovel strikes wood! An old pirate strongbox!")
+               + [("gold", 1500), ("give", "sage_staff", 1), ("give", "elixir", 2), ("quest", "treasure", 2),
+                  ("flag", "dug_treasure")],
+               show="map_read&!dug_treasure"),
         boss("kraken", 44, 40, "horror",
              say(None, "A vast, ancient shape stirs in the tidal pool. Dozens of eyes open at once.",
                  "This is no servant of the King. It is far older... and far stronger.")
@@ -495,6 +506,7 @@ def build_grotto():
         chest("gr_chest2", 32, 3, "fire_bomb", 3),
         chest("gr_chest3", 8, 4, "silk_robe", 1),
         chest("gr_chest4", 26, 20, "hi_potion", 2),
+        chest("gr_map", 16, 23, "treasure_map", 1),
         crystal(21, 8),
         npc("ghost_sailor", 18, 20, "spirit", [(None, say("Drowned Sailor", "Brack... made us dig... the stone...",
                                                           "It whispered of a king beneath the waves. "

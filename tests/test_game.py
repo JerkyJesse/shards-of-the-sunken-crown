@@ -326,6 +326,12 @@ def test_full_story():
     assert "grotto_open" in st.flags
     talk("grotto", "brack", level_up=13)
     assert st.has("shard_2")
+    st.add_item("treasure_map")
+    st.set_quest("treasure", 0)
+    talk("brinehollow", "child")
+    assert "map_read" in st.flags and st.quest_stage("treasure") == 1
+    talk("overworld", "buried_treasure")
+    assert st.quest_stage("treasure") == 2 and st.has("sage_staff")
     talk("saltmere", "doran")
     assert st.has("miners_pass")
     talk("overworld", "miner_block")
