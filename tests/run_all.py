@@ -2,7 +2,7 @@
 import importlib
 import time
 
-MODULES = ["test_smoke", "test_reach", "test_game"]
+MODULES = ["test_reach", "test_game", "test_action"]
 
 if __name__ == "__main__":
     total = 0

@@ -173,6 +173,9 @@ class Game:
             self.fade = max(0.0, self.fade - dt * self.fade_speed)
             if self.fade <= 0.0:
                 self.fade_dir = 0
+        for sc in self.stack[:-1]:
+            if getattr(sc, "always_update", False):
+                sc.update(dt)
         if self.scene:
             self.scene.update(dt)
         self.audio.update()

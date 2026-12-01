@@ -11,10 +11,11 @@ STAT_LABELS = [("atk", "Attack"), ("def", "Defense"), ("mag", "Magic"), ("res", 
 class MenuScene(Scene):
     overlay = True
 
-    def __init__(self, game):
+    def __init__(self, game, play=None):
         super().__init__(game)
         self.st = game.state
-        self.main = ui.Menu(["Items", "Skills", "Equip", "Status", "Quests", "Bestiary", "Save", "Options", "Quit"],
+        self.play = play
+        self.main = ui.Menu(["Items", "Spellcraft", "Equip", "Status", "Quests", "Bestiary", "Save", "Options", "Quit"],
                             (S.VIEW_W - 108, 8, 100, 166), row_h=17)
         self.sub = None
 
@@ -36,7 +37,9 @@ class MenuScene(Scene):
         if i == 0:
             self.sub = ItemsPanel(self)
         elif i == 1:
-            self.sub = SkillsPanel(self)
+            from .spellcraft import SpellcraftScene
+            cb = self.play.on_local_spells if self.play else None
+            self.game.push(SpellcraftScene(self.game, list(self.st.party), on_save=cb))
         elif i == 2:
             self.sub = EquipPanel(self)
         elif i == 3:
@@ -134,7 +137,7 @@ class ItemsPanel(Panel):
         self.refresh()
 
     def refresh(self):
-        types = ("consumable",) if self.tab == 0 else ("weapon", "armor", "acc") if self.tab == 1 else ("key",)
+        types = ("consumable",) if self.tab == 0 else ("weapon", "armor", "acc") if self.tab == 1 else ("key", "rune")
         self.items = self.st.items_of(*types)
         self.list.set_options([(db.ITEMS[k]["name"], self.tab == 0 and not db.ITEMS[k].get("battle_only"), f"x{n}")
                                for k, n in self.items])
@@ -204,7 +207,7 @@ class ItemsPanel(Panel):
             self.picker = None
 
     def draw(self, surf):
-        tabs = ["Items", "Equipment", "Key Items"]
+        tabs = ["Items", "Equipment", "Key/Runes"]
         for i, t in enumerate(tabs):
             r = pygame.Rect(8 + i * 88, 6, 84, 22)
             ui.window(surf, r)
@@ -485,7 +488,9 @@ class StatusPanel(Panel):
         for i, slot in enumerate(("weapon", "armor", "acc")):
             it = m.equip.get(slot)
             ui.text(surf, db.ITEMS[it]["name"] if it else "-", (box.x + 200, box.y + 120 + i * 18), S.UI_TEXT, 14)
-        lines = ui.wrap("Skills: " + ", ".join(db.SKILLS[s]["name"] for s in m.skills()), box.width - 48, 12)
+        from .. import spells as SP
+        names = [SP.compile_spell(s)["name"] for s in m.spells if SP.compile_spell(s)]
+        lines = ui.wrap("Spells: " + (", ".join(names) or "none"), box.width - 48, 12)
         for i, ln in enumerate(lines[:4]):
             ui.text(surf, ln, (box.x + 24, box.y + 210 + i * 15), S.UI_TEXT, 12)
         ui.text(surf, "Up/Down: switch member", (box.right - 12, box.bottom - 18), S.UI_DIM, 11, right=True)

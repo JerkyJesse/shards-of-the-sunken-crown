@@ -6,6 +6,7 @@ import pygame
 
 from .. import assets, settings as S, ui
 from ..engine import Scene, is_confirm, is_cancel
+from .common import ChoiceScene, DialogueScene
 from ..state import GameState, slot_summary, fmt_time
 
 
@@ -55,8 +56,9 @@ class TitleScene(Scene):
         super().__init__(game)
         self.t = 0.0
         has_save = any(slot_summary(i) for i in range(1, S.SAVE_SLOTS + 1))
-        self.menu = ui.Menu([("New Game", True), ("Continue", has_save), ("Quit", True)],
-                            (S.VIEW_W // 2 - 60, 196, 120, 68), row_h=18, cancel=False)
+        self.menu = ui.Menu([("New Story", True), ("Continue", has_save), ("Host Co-op", True), ("Join Game", True),
+                             ("PvP Arena", True), ("Quit", True)],
+                            (S.VIEW_W // 2 - 64, 160, 128, 112), row_h=16, cancel=False)
         if has_save:
             self.menu.index = 1
 
@@ -65,6 +67,21 @@ class TitleScene(Scene):
 
     def resume(self):
         self.game.audio.music("title")
+        hc = getattr(self, "host_choice", None)
+        self.host_choice = None
+        if hc is None or hc.result == 2:
+            return
+        from .. import net
+        try:
+            host = net.Host()
+        except OSError as e:
+            self.game.push(DialogueScene(self.game, None, f"Could not open port {net.DEFAULT_PORT}: {e}"))
+            return
+        if hc.result == 0:
+            self.game.fade_to(lambda: self.game.replace(PrologueScene(self.game, host)))
+        else:
+            from .shop import SaveLoadScene
+            self.game.push(SaveLoadScene(self.game, "load", host=host))
 
     def handle_event(self, ev):
         r = self.menu.handle(ev, self.game.audio)
@@ -75,6 +92,16 @@ class TitleScene(Scene):
         elif r[1] == 1:
             from .shop import SaveLoadScene
             self.game.push(SaveLoadScene(self.game, "load"))
+        elif r[1] == 2:
+            self.host_choice = ChoiceScene(self.game, "Host a co-op game. Friends join with Join Game and your IP "
+                                           "(TCP port 7777).", ["New story", "Load a save", "Cancel"])
+            self.game.push(self.host_choice)
+        elif r[1] == 3:
+            from .netplay import JoinScene
+            self.game.reset(JoinScene(self.game))
+        elif r[1] == 4:
+            from .netplay import ArenaSetupScene
+            self.game.reset(ArenaSetupScene(self.game))
         else:
             self.game.running = False
 
@@ -87,7 +114,7 @@ class TitleScene(Scene):
         ui.text(surf, "SHARDS of the", (S.VIEW_W // 2, 112), (220, 230, 255), 16, center=True)
         ui.text(surf, "SUNKEN CROWN", (S.VIEW_W // 2, 128), S.UI_HILITE, 34, center=True, bold=True)
         self.menu.draw(surf)
-        ui.text(surf, "Arrows/WASD move   Z/Enter confirm   X/Esc cancel   C/Esc menu   Shift run",
+        ui.text(surf, "WASD move  Z attack/talk  X cast  1-4 spells  Shift dash  Q/E potions  C menu",
                 (S.VIEW_W // 2, S.VIEW_H - 32), S.UI_DIM, 11, center=True)
         ui.text(surf, f"v{S.VERSION}  -  made with Python + pygame", (S.VIEW_W // 2, S.VIEW_H - 16), S.UI_DIM, 11,
                 center=True)
@@ -104,8 +131,9 @@ PROLOGUE = [
 
 
 class PrologueScene(Scene):
-    def __init__(self, game):
+    def __init__(self, game, host=None):
         super().__init__(game)
+        self.host = host
         self.t = 0.0
         self.idx = 0
         self.line_t = 0.0
@@ -132,13 +160,13 @@ class PrologueScene(Scene):
         if getattr(self, "started", False):
             return
         self.started = True
-        from .world import WorldScene
+        from .play import PlayScene
 
         def go():
             self.game.state = GameState()
             self.game.state.map_id = "home"
             self.game.state.pos = (2, 3)
-            self.game.reset(WorldScene(self.game))
+            self.game.reset(PlayScene(self.game, host=self.host))
         self.game.fade_to(go, 1.5)
 
     def update(self, dt):

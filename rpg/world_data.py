@@ -111,15 +111,41 @@ def build_brinehollow():
     for p in ((10, 3), (12, 3), (19, 14), (29, 13), (1, 10)):
         g.put(*p, "T")
     g.put(16, 16, "+")
+    g.rect(29, 17, 3, 1, "+")
     ents = [
-        warp(15, 0, "overworld", 12, 35, "down"), warp(16, 0, "overworld", 12, 35, "down"),
+        warp(15, 0, "thornwood", 19, 30, "up"), warp(16, 0, "thornwood", 20, 30, "up"),
+        warp(31, 17, "saltmere", 1, 12, "right"),
+        barrier("east_thorns", 30, 17, "thorns",
+                say(None, "A wall of black, writhing thorns chokes the east road to Saltmere.",
+                    "They seem to pulse in time with something deep in Thornwood, to the north..."),
+                show="!boss_thornmother"),
+        warp(27, 23, "sunken_keep", 19, 38, "up", show="shards>=4"),
+        barrier("whirlpool", 27, 22, "whirlpool",
+                say(None, "At the end of the dock, a violent whirlpool churns the black water.",
+                    "Something vast sleeps beneath it... waiting for the shards."),
+                show="!shards>=4"),
+        chest("ow_chest1", 30, 9, "swift_boots", 1),
+        boss("kraken", 2, 20, "horror",
+             say(None, "A vast, ancient shape stirs in the tidal pool. Dozens of eyes open at once.",
+                 "This is no servant of the King. It is far older... and far stronger.")
+             + [("choice", "Challenge the Elder Kraken?",
+                 [("Fight!", [("battle", "elder_kraken", True, "beach", "final"), ("flag", "boss_kraken"),
+                              ("say", None, "The Elder Kraken sinks beneath the waves, leaving a shimmering pearl."),
+                              ("give", "kraken_pearl", 1)]),
+                  ("Back away", [("say", None, "You slowly back away. Perhaps when you are stronger...")])])],
+             show="!boss_kraken"),
+        pickup("buried_treasure", 12, 20, say(None, "You dig into the sand where the map's X should be...",
+                                                "Your shovel strikes wood! An old pirate strongbox!")
+               + [("gold", 1500), ("give", "sage_staff", 1), ("give", "elixir", 2), ("quest", "treasure", 2),
+                  ("flag", "dug_treasure")],
+               show="map_read&!dug_treasure"),
         warp(5, 7, "home", 5, 7, "up"),
         door(24, 7, say(None, "Elder Maren's hall. The door is barred while she is out.")),
         door(5, 16, inn(10)),
         door(24, 16, [("shop", "brine_general")]),
         door(11, 16, [("if", "quest:moonpetal==1", say(None, "Nell is asleep. Her breathing is shallow."),
                        say(None, "Hilde's cottage. Someone coughs softly inside."))]),
-        sign(18, 3, "NORTH: The Wilds.  Thornwood lies north-west. Saltmere is east across the river."),
+        sign(18, 3, "NORTH: Thornwood.   EAST: the road to Saltmere.   SOUTH: the old dock."),
         crystal(8, 17),
         npc("elder", 23, 9, "elder", [
             ("!met_elder", say("Elder Maren", "Kael. Thank the tides you came.",
@@ -128,7 +154,7 @@ def build_brinehollow():
                                "and scattered so he could never rise again.",
                                "But his power is waking. Should he reclaim the shards, he will drown the realm.",
                                "Your father carried this map when he sought the shards. Now it falls to you.",
-                               "The first shard, the Verdant Shard, was hidden in Thornwood to the north-west.",
+                               "The first shard, the Verdant Shard, was hidden in Thornwood, just north of the village.",
                                "Find it before the King's servants do. Take these, and go with the tides.")
              + [("give", "potion", 3), ("gold", 100), ("flag", "met_elder"), ("quest", "main", 1),
                 ("say", "Elder Maren", "I have told the guard at the north road to let you pass.")]),
@@ -136,7 +162,7 @@ def build_brinehollow():
                                          "This crest was his. It belongs to you now.")
              + [("give", "heros_crest", 1), ("flag", "got_crest")]),
             ("item:shard_1&!party:brom", say("Elder Maren", "The Verdant Shard! Its light is warm, like spring.",
-                                             "Cross the eastern bridge to Saltmere. The harbor folk have whispered "
+                                             "Take the east road to Saltmere. The harbor folk have whispered "
                                              "of pirates who stole something that glows like the sea.")),
             (None, say("Elder Maren", "The shards call to one another. Trust their light, Kael.")),
         ], "down"),
@@ -162,156 +188,37 @@ def build_brinehollow():
         ], "up"),
         npc("child", 18, 10, "child", [
             ("quest:treasure==0", say("Pip", "Ooh, a pirate map! Lemme see... It's in Squiggle Code! Easy peasy.",
-                                      "Three waves, a river, and an X on the west side... That's the sandy cove "
-                                      "where the big river meets the south sea!",
+                                      "Three waves, a well, and an X... That's our beach! Right below "
+                                      "Hilde's house, on the sand!",
                                       "If you find treasure, you have to tell me EVERYTHING.")
              + [("quest", "treasure", 1), ("flag", "map_read")]),
             (None, say("Pip", "When I grow up I'm gonna fight a sea serpent!",
                                                   "Did you know you can run by holding SHIFT? I'm super fast.")),
         ], wander=True),
-        npc("fisher", 27, 22, "sailor", [(None, say("Old Tamsin", "Fish won't bite. The sea's gone sour.",
+        npc("fisher", 26, 20, "sailor", [(None, say("Old Tamsin", "Fish won't bite. The sea's gone sour.",
                                                     "Forty years I've fished here. Never seen the water this dark.",
                                                     "There's a legend: a keep that sank south of here, with a "
                                                     "king still sitting on his throne."))], "down"),
-        npc("villager", 20, 14, "villager", [(None, say("Bram", "The Saltmere bridge is choked with black thorns.",
+        npc("villager", 20, 14, "villager", [(None, say("Bram", "The east road to Saltmere is choked with black thorns.",
                                                         "Folk say they grew overnight, out of Thornwood."))],
             wander=True),
         npc("shopkeep", 25, 18, "merchant", [(None, [("shop", "brine_general")])], "up"),
-        npc("villager3", 6, 10, "villager3", [(None, say("Corin", "Press C or ESC to open your menu. You can save "
-                                                                  "anywhere outside of battle.",
-                                                         "Those blue crystals restore your whole party, too."))],
+        npc("villager3", 6, 10, "villager3", [(None, say("Corin", "Z swings your weapon, X casts your selected spell, 1-4 cast "
+                                                                  "a spell slot, Shift dashes.",
+                                                         "Craft new spells from runes in the menu: C, then Spellcraft. Blue crystals heal and save."))],
             wander=True),
     ]
     return {"name": "Brinehollow", "grid": g.rows(), "music": "town", "entities": ents, "zones": [], "bg": "field"}
 
 
-# ------------------------------------------------------------- overworld
-def build_overworld():
-    g = Grid(64, 48, "w")
-    g.ellipse(32, 24, 28, 20, ".", seed=3, rough=0.12)
-    g.rect(10, 34, 6, 6, ".")
-    g.rect(46, 30, 12, 9, ".")
-    g.rect(20, 38, 6, 5, ".")
-    g.ellipse(53, 9, 9, 7, ".", seed=4, rough=0.15)
-    g.ellipse(14, 13, 10, 7, "T", seed=9, rough=0.25, only=".")
-    g.ellipse(32, 6, 17, 4, "M", seed=5, rough=0.3, only=".")
-    g.ellipse(52, 10, 11, 9, "*", seed=7, rough=0.2, only=".M")
-    g.ellipse(52, 4, 9, 3, "N", seed=8, rough=0.2, only="*.M")
-    g.scatter("Y", 40, 11, 42, 3, 22, 18, only="*")
-    g.scatter("P", 30, 12, 2, 20, 26, 14, only=".")
-    g.scatter('"', 160, 13, only=".")
-    g.scatter(",", 50, 14, only=".")
-    g.scatter("T", 40, 15, 34, 20, 26, 20, only=".")
-    g.shore()
-    g.path([(30, 8), (30, 20), (32, 20), (32, 47)], "~", width=2)
-    # roads
-    g.path([(13, 36), (26, 36), (26, 30), (52, 30), (52, 32)], "+")
-    g.path([(12, 35), (12, 26), (14, 26), (14, 22)], "+")
-    g.path([(40, 30), (40, 27)], "+")
-    g.path([(38, 30), (38, 10)], "+")
-    g.path([(38, 20), (46, 20), (46, 19)], "+")
-    g.path([(46, 20), (54, 20), (54, 8)], "+")
-    g.path([(52, 33), (52, 36), (50, 36)], "+")
-    g.path([(22, 36), (22, 42)], "+")
-    g.rect(32, 30, 2, 1, "-")
-    # landmarks
-    g.put(12, 36, "J")
-    g.put(14, 21, "4")
-    g.rect(13, 20, 3, 1, "T")
-    g.put(53, 32, "J")
-    g.rect(36, 8, 5, 2, "M")
-    g.put(38, 9, "C")
-    g.put(38, 10, "+")
-    g.rect(52, 4, 5, 3, "N")
-    g.put(54, 6, "1")
-    g.put(54, 7, "*")
-    g.rect(48, 37, 5, 3, "%")
-    g.put(50, 37, "C")
-    g.put(45, 18, "3")
-    g.put(47, 18, "3")
-    g.put(39, 26, "3")
-    g.put(41, 26, "3")
-    g.rect(21, 43, 3, 5, "w")
-    g.put(22, 43, "s")
-    g.put(22, 44, "s")
-    g.put(22, 45, "w")
-    g.rect(20, 46, 5, 2, "w")
-    ents = [
-        warp(12, 36, "brinehollow", 15, 1, "down"),
-        warp(14, 21, "thornwood", 19, 30, "up"),
-        warp(53, 32, "saltmere", 1, 11, "right"),
-        warp(38, 9, "emberdeep", 21, 30, "up"),
-        warp(54, 6, "frostspire", 19, 32, "up"),
-        warp(50, 37, "grotto", 20, 28, "up", show="grotto_open"),
-        warp(22, 45, "sunken_keep", 19, 38, "up", tile="keepicon", show="shards>=4"),
-        barrier("thorns", 32, 30, "thorns",
-                say(None, "A wall of black, writhing thorns blocks the bridge.",
-                    "They seem to pulse in time with something deep in Thornwood..."),
-                show="!boss_thornmother"),
-        barrier("grotto_gate", 50, 37, "gate",
-                [("if", "item:grotto_key",
-                  say(None, "You unlock the iron gate with the Grotto Key.") + [("sfx", "door"),
-                                                                                 ("flag", "grotto_open")],
-                  say(None, "A rusted iron gate bars the cave. It is locked tight."))],
-                show="!grotto_open"),
-        barrier("ice_wall", 54, 7, "icebarrier",
-                [("if", "item:ember_heart",
-                  say(None, "The Ember Heart flares! The ice wall hisses and melts away.") +
-                  [("sfx", "fire"), ("flag", "ice_melted")],
-                  say(None, "A wall of ancient, enchanted ice seals the ruins.",
-                      "Ordinary flame would never melt it."))],
-                show="!ice_melted"),
-        barrier("whirlpool", 22, 44, "whirlpool",
-                say(None, "A violent whirlpool churns where the sea meets the sand.",
-                    "Something vast sleeps beneath it... waiting for the shards."),
-                show="!shards>=4"),
-        npc("miner_block", 38, 11, "miner", [
-            (None, [("if", "item:miners_pass",
-                     say("Foreman Odo", "A pass from Doran himself? Right then. Mind the lava, it bites.")
-                     + [("flag", "miner_ok")],
-                     say("Foreman Odo", "Emberdeep's closed. Salamanders, fire bats and worse.",
-                         "No one goes in without a Miner's Pass from the Saltmere harbormaster."))])],
-            show="!miner_ok"),
-        npc("miner", 39, 11, "miner", [(None, say("Foreman Odo", "Something huge stirs at the bottom of the mine. "
-                                                                 "The heat's never been this bad."))],
-            show="miner_ok"),
-        npc("bandit_chief", 40, 26, "pirate", [
-            ("!bandit_chief_down", say("Bandit Chief Rourke", "Well, well. Fresh pockets on my road.",
-                                       "Hand over your gold, or we take it off your corpse!")
-             + [("battle", "bandit_chief", True, "field"), ("flag", "bandit_chief_down"),
-                ("say", "Bandit Chief Rourke", "Argh! Fine, fine! We're leaving!")]),
-        ], show="!bandit_chief_down"),
-        npc("trader", 46, 18, "merchant", [(None, say("Wandering Trader", "Ah, a customer! Out here, you need the "
-                                                                          "best gear. And I have it.")
-                                             + [("shop", "camp_trader")])]),
-        crystal(48, 19),
-        chest("ow_chest1", 5, 27, "swift_boots", 1),
-        chest("ow_chest2", 58, 26, "guard_amulet", 1),
-        chest("ow_chest3", 60, 12, "hi_ether", 2),
-        chest("ow_chest4", 34, 44, "phoenix_feather", 2),
-        chest("ow_chest5", 24, 10, "power_ring", 1),
-        pickup("buried_treasure", 29, 44, say(None, "You dig into the sand where the map's X should be...",
-                                                "Your shovel strikes wood! An old pirate strongbox!")
-               + [("gold", 1500), ("give", "sage_staff", 1), ("give", "elixir", 2), ("quest", "treasure", 2),
-                  ("flag", "dug_treasure")],
-               show="map_read&!dug_treasure"),
-        boss("kraken", 44, 40, "horror",
-             say(None, "A vast, ancient shape stirs in the tidal pool. Dozens of eyes open at once.",
-                 "This is no servant of the King. It is far older... and far stronger.")
-             + [("choice", "Challenge the Elder Kraken?",
-                 [("Fight!", [("battle", "elder_kraken", True, "beach", "final"), ("flag", "boss_kraken"),
-                              ("say", None, "The Elder Kraken sinks beneath the waves, leaving a shimmering pearl."),
-                              ("give", "kraken_pearl", 1)]),
-                  ("Back away", [("say", None, "You slowly back away. Perhaps when you are stronger...")])])],
-             show="!boss_kraken"),
-    ]
-    zones = [(0, 0, 30, 48, "field_1"), (30, 21, 34, 27, "field_2"), (30, 0, 14, 21, "field_3"),
-             (44, 0, 20, 21, "field_4")]
-    return {"name": "The Wilds", "grid": g.rows(), "music": "overworld", "entities": ents, "zones": zones,
-            "bg": "field", "rate": (14, 30), "overworld": True}
-
-
 # ------------------------------------------------------------- thornwood
+ICE_WALL = [("if", "item:ember_heart",
+             say(None, "The Ember Heart flares! The ice wall hisses and melts away.")
+             + [("sfx", "fire"), ("flag", "ice_melted")],
+             say(None, "A wall of ancient, enchanted ice seals a frozen passage west.",
+                 "Ordinary flame would never melt it."))]
+
+
 def build_thornwood():
     g = Grid(40, 32, "T")
     g.path([(19, 31), (19, 24)], ".", 2)
@@ -332,10 +239,16 @@ def build_thornwood():
     for p in ((15, 1), (25, 1), (14, 3), (26, 3)):
         g.put(*p, "P")
     ents = [
-        warp(19, 31, "overworld", 14, 22, "down"), warp(20, 31, "overworld", 14, 22, "down"),
+        warp(19, 31, "brinehollow", 15, 1, "down"), warp(20, 31, "brinehollow", 16, 1, "down"),
         chest("tw_chest1", 35, 27, gold=150),
-        chest("tw_chest2", 11, 10, "ether", 2),
-        chest("tw_chest3", 36, 9, "hi_potion", 1),
+        npc("bandit_chief", 33, 28, "pirate", [
+            ("!bandit_chief_down", say("Bandit Chief Rourke", "Well, well. Fresh pockets in my glade.",
+                                       "Hand over your gold, or we take it off your corpse!")
+             + [("battle", "bandit_chief", True, "forest"), ("flag", "bandit_chief_down"),
+                ("say", "Bandit Chief Rourke", "Argh! Fine, fine! We're leaving!")]),
+        ], show="!bandit_chief_down"),
+        chest("tw_chest2", 11, 10, "form_orb", 1),
+        chest("tw_chest3", 36, 9, "rune_earth", 1),
         chest("tw_chest4", 5, 9, "antidote", 3),
         crystal(22, 6),
         npc("lyra_npc", 8, 9, "mage", [(None, say("Lyra", "Stay back! These wolves are mine to... "
@@ -359,13 +272,13 @@ def build_thornwood():
                                                       "It sings to me. It makes my roots so... very... strong.",
                                                       "I will wrap you in thorns and drink you slowly!")
              + [("battle", "thornmother", True, "forest", "boss"), ("flag", "boss_thornmother"),
-                ("give", "shard_1", 1), ("quest", "main", 2), ("sfx", "levelup"),
+                ("give", "shard_1", 1), ("give", "mod_split", 1), ("quest", "main", 2), ("sfx", "levelup"),
                 ("say", None, "As the Thornmother withers, the black thorns across the land crumble to dust."),
-                ("say", None, "The eastern bridge to Saltmere is open!")],
+                ("say", None, "The thorns blocking Brinehollow's east road to Saltmere are gone!")],
              show="!boss_thornmother"),
     ]
     return {"name": "Thornwood", "grid": g.rows(), "music": "dungeon", "entities": ents, "bg": "forest",
-            "zones": [(0, 0, 40, 32, "forest")], "rate": (12, 24)}
+            "spawns": [("field_1", 5), ("forest", 7), ("field_2", 2)]}
 
 
 # ------------------------------------------------------------- saltmere
@@ -403,7 +316,26 @@ def build_saltmere():
     g.put(0, 11, "+")
     g.put(0, 12, "+")
     ents = [
-        warp(0, 11, "overworld", 52, 32, "left"), warp(0, 12, "overworld", 52, 32, "left"),
+        warp(0, 11, "brinehollow", 30, 17, "left"), warp(0, 12, "brinehollow", 30, 17, "left"),
+        warp(14, 0, "emberdeep", 21, 30, "up"), warp(15, 0, "emberdeep", 22, 30, "up"),
+        warp(34, 16, "grotto", 20, 28, "up", show="grotto_open"),
+        barrier("grotto_gate", 33, 16, "gate",
+                [("if", "item:grotto_key",
+                  say(None, "You unlock the iron gate with the Grotto Key.") + [("sfx", "door"),
+                                                                                 ("flag", "grotto_open")],
+                  say(None, "An iron gate seals the end of the south pier. Beyond it, a sea cave yawns."))],
+                show="!grotto_open"),
+        npc("miner_block", 14, 1, "miner", [
+            (None, [("if", "item:miners_pass",
+                     say("Foreman Odo", "A pass from Doran himself? Right then. Mind the lava, it bites.")
+                     + [("flag", "miner_ok")],
+                     say("Foreman Odo", "The north road leads to Emberdeep. It's closed. Salamanders, fire "
+                         "bats and worse.", "No one goes in without a Miner's Pass from the harbormaster."))])],
+            show="!miner_ok"),
+        npc("miner_block2", 15, 1, "miner", [(None, say("Miner", "Talk to Foreman Odo."))], show="!miner_ok"),
+        npc("miner", 16, 1, "miner", [(None, say("Foreman Odo", "Something huge stirs at the bottom of the mine. "
+                                                         "The heat's never been this bad."))], show="miner_ok"),
+        chest("ow_chest2", 1, 2, "guard_amulet", 1),
         door(*doors["inn"], inn(25)),
         door(*doors["items"], [("shop", "saltmere_items")]),
         door(*doors["arms"], [("shop", "saltmere_arms")]),
@@ -422,13 +354,13 @@ def build_saltmere():
                                     "A month ago they hauled a glowing blue stone out of the sea - the Tidal "
                                     "Shard, the old priests called it.",
                                     "Since then his crew... changed. Bones and salt. They hide in the "
-                                    "Smuggler's Grotto, south-west of town.",
+                                    "Smuggler's Grotto, past the gate at the end of our south pier.",
                                     "This key opens the grotto gate. Bring that shard back, and the town owes "
                                     "you everything.")
              + [("give", "grotto_key", 1), ("flag", "saltmere_quest"), ("quest", "main", 3)]),
             ("boss_brack&!item:miners_pass", say("Harbormaster Doran", "Brack is gone? The seas are ours again!",
                                                  "The priests say the next shard burns in Emberdeep, the old mine "
-                                                 "north of the river.",
+                                                 "up the north road.",
                                                  "Foreman Odo guards it. Show him this pass.")
              + [("give", "miners_pass", 1), ("gold", 500), ("quest", "main", 4)]),
             (None, say("Harbormaster Doran", "May the tides carry you, friends.")),
@@ -460,8 +392,8 @@ def build_saltmere():
             ("bandit_chief_down&quest:bandits<2", say("Captain Hale", "Rourke fled? Hah! Fine work.",
                                                       "Here - a soldier's ring, and your bounty.")
              + [("give", "power_ring", 1), ("gold", 300), ("quest", "bandits", 2)]),
-            ("quest:bandits<0", say("Captain Hale", "You came by the eastern road? Then you passed Rourke's bandit "
-                                                    "camp, north of the road past the bridge.",
+            ("quest:bandits<0", say("Captain Hale", "Bandits have been raiding travelers. Chief Rourke camps "
+                                                    "in the eastern glade of Thornwood.",
                                     "Bring that rat down and I'll reward you from the town coffers.")
              + [("quest", "bandits", 0)]),
             (None, say("Captain Hale", "Saltmere guard stands ready.")),
@@ -500,10 +432,10 @@ def build_grotto():
     g.ellipse(25, 22, 1, 1, "~")
     g.ellipse(15, 12, 1, 0, "~")
     ents = [
-        warp(20, 29, "overworld", 50, 36, "up"), warp(21, 29, "overworld", 50, 36, "up"),
+        warp(20, 29, "saltmere", 32, 16, "left"), warp(21, 29, "saltmere", 32, 16, "left"),
         chest("gr_locket", 5, 3, "lost_locket", 1),
         chest("gr_chest1", 34, 3, gold=400),
-        chest("gr_chest2", 32, 3, "fire_bomb", 3),
+        chest("gr_chest2", 32, 3, "rune_water", 1),
         chest("gr_chest3", 8, 4, "silk_robe", 1),
         chest("gr_chest4", 26, 20, "hi_potion", 2),
         chest("gr_map", 16, 23, "treasure_map", 1),
@@ -515,13 +447,13 @@ def build_grotto():
                                             "This shard gave me an undying crew! The King below promised me the "
                                             "whole sea!",
                                             "Ye'll make fine deckhands... once ye're DEAD!")
-             + [("battle", "captain_brack", True, "cave", "boss"), ("flag", "boss_brack"), ("give", "shard_2", 1),
+             + [("battle", "captain_brack", True, "cave", "boss"), ("flag", "boss_brack"), ("give", "shard_2", 1), ("give", "mod_homing", 1),
                 ("sfx", "levelup"), ("say", None, "Captain Brack crumbles to salt and bone. The Tidal Shard is yours!"),
                 ("say", "Lyra", "Two shards. Let's get back to Harbormaster Doran in Saltmere.")],
              show="!boss_brack"),
     ]
     return {"name": "Smuggler's Grotto", "grid": g.rows(), "music": "cave", "entities": ents, "bg": "cave",
-            "zones": [(0, 0, 40, 30, "grotto")], "rate": (12, 24)}
+            "spawns": [("grotto", 11)]}
 
 
 # ------------------------------------------------------------- emberdeep
@@ -540,14 +472,18 @@ def build_emberdeep():
     g.rect(10, 14, 24, 2, "L")
     g.path([(21, 7), (21, 11)], "a", 2)
     g.rect(8, 12, 2, 2, "L")
+    g.rect(0, 5, 4, 2, "a")
     g.ellipse(36, 16, 1, 1, "L")
     for p in ((4, 15), (39, 15), (16, 22), (28, 22)):
         g.put(*p, "Q")
     ents = [
-        warp(21, 31, "overworld", 38, 10, "down"), warp(22, 31, "overworld", 38, 10, "down"),
-        chest("em_chest1", 4, 6, "hi_ether", 1),
+        warp(21, 31, "saltmere", 14, 2, "down"), warp(22, 31, "saltmere", 15, 2, "down"),
+        warp(0, 5, "frostspire", 19, 32, "up"), warp(0, 6, "frostspire", 20, 32, "up"),
+        barrier("ice_wall", 1, 5, "icebarrier", ICE_WALL, show="!ice_melted"),
+        barrier("ice_wall2", 1, 6, "icebarrier", ICE_WALL, show="!ice_melted"),
+        chest("em_chest1", 4, 7, "form_beam", 1),
         chest("em_chest2", 39, 6, "steel_blade", 1),
-        chest("em_chest3", 9, 6, "frost_bomb", 2),
+        chest("em_chest3", 9, 6, "mod_pierce", 1),
         chest("em_chest4", 34, 6, "scale_armor", 1),
         chest("em_chest5", 22, 11, "phoenix_feather", 1),
         crystal(21, 11),
@@ -558,14 +494,14 @@ def build_emberdeep():
         boss("wyrm", 22, 3, "wyrm", say(None, "The ground trembles. A colossal wyrm uncoils from the magma.",
                                         "Its eyes blaze with the light of the Ember Shard embedded in its brow.")
              + [("shake",), ("battle", "magma_wyrm", True, "ember", "boss"), ("flag", "boss_wyrm"),
-                ("give", "shard_3", 1), ("give", "ember_heart", 1), ("quest", "main", 5), ("sfx", "levelup"),
+                ("give", "shard_3", 1), ("give", "mod_linger", 1), ("give", "ember_heart", 1), ("quest", "main", 5), ("sfx", "levelup"),
                 ("say", None, "You obtained the Ember Shard and the wyrm's Ember Heart!"),
-                ("say", "Brom", "That heart still burns... It could melt the enchanted ice at Frostspire, "
-                                "in the frozen north-east.")],
+                ("say", "Brom", "That heart still burns... It could melt the frozen passage in the "
+                                "west of this mine. It leads to Frostspire.")],
              show="!boss_wyrm"),
     ]
     return {"name": "Emberdeep", "grid": g.rows(), "music": "cave", "entities": ents, "bg": "ember",
-            "zones": [(0, 0, 44, 32, "ember")], "rate": (12, 24)}
+            "spawns": [("ember", 10), ("field_3", 3)]}
 
 
 # ------------------------------------------------------------- frostspire
@@ -584,12 +520,16 @@ def build_frostspire():
     for p in ((13, 25), (27, 24), (14, 3), (36, 3), (22, 11), (8, 18)):
         if g.get(*p) in "*I":
             g.put(*p, "q")
+    g.put(13, 25, "q")
     ents = [
-        warp(19, 33, "overworld", 54, 7, "down"), warp(20, 33, "overworld", 54, 7, "down"),
+        warp(19, 33, "emberdeep", 2, 5, "right"), warp(20, 33, "emberdeep", 2, 6, "right"),
+        npc("trader", 15, 25, "merchant", [(None, say("Wandering Trader", "Ah, a customer! Out here, you "
+                                                                          "need the best gear. And I have it.")
+                                             + [("shop", "camp_trader")])]),
         chest("fs_chest1", 36, 25, "sage_ring", 1),
-        chest("fs_chest2", 36, 11, "elixir", 1),
+        chest("fs_chest2", 36, 11, "form_wall", 1),
         chest("fs_chest3", 6, 19, "mystic_robe", 1),
-        chest("fs_chest4", 11, 6, "hi_ether", 2),
+        chest("fs_chest4", 11, 6, "rune_ice", 1),
         crystal(20, 6),
         npc("frozen_knight", 29, 19, "guard", [(None, say("Frozen Knight", "So... cold... The Lich... was once "
                                                                          "the King's court wizard.",
@@ -597,16 +537,16 @@ def build_frostspire():
         boss("lich", 25, 3, "lich", say("Frost Lich", "The Ember Heart... clever. But warmth always fades.",
                                         "I served the King in life. I serve him still in death.",
                                         "Your hearts will freeze, and the shards will go home to my master!")
-             + [("battle", "frost_lich", True, "ice", "boss"), ("flag", "boss_lich"), ("give", "shard_4", 1),
+             + [("battle", "frost_lich", True, "ice", "boss"), ("flag", "boss_lich"), ("give", "shard_4", 1), ("give", "mod_chain", 1),
                 ("quest", "main", 6), ("sfx", "levelup"),
                 ("say", None, "You obtained the Frost Shard! The four shards begin to hum together..."),
                 ("shake",),
-                ("say", "Lyra", "Did you feel that? Something just rose from the sea... south of Brinehollow!"),
+                ("say", "Lyra", "Did you feel that? Something just rose from the sea... at Brinehollow's old dock!"),
                 ("say", "Kael", "The Sunken Keep. The Drowned King holds the last shard. Let's end this.")],
              show="!boss_lich"),
     ]
     return {"name": "Frostspire Ruins", "grid": g.rows(), "music": "ice", "entities": ents, "bg": "ice",
-            "zones": [(0, 0, 40, 34, "frost")], "rate": (12, 24)}
+            "spawns": [("frost", 10), ("field_4", 4)]}
 
 
 # ------------------------------------------------------------- sunken keep
@@ -629,7 +569,7 @@ def build_keep():
     for p in ((15, 2), (24, 2), (15, 5), (24, 5)):
         g.put(*p, "i")
     ents = [
-        warp(19, 39, "overworld", 22, 43, "down"), warp(20, 39, "overworld", 22, 43, "down"),
+        warp(19, 39, "brinehollow", 27, 21, "down"), warp(20, 39, "brinehollow", 27, 21, "down"),
         npc("keep_spirit", 20, 27, "spirit", [(None, say("Spirit of the Keep", "I was a merchant, before the "
                                                                                "sea took this place.",
                                                          "Coin means nothing to me now... but I still like to "
@@ -646,8 +586,8 @@ def build_keep():
         chest("kp_chest1", 33, 6, "tidecaller_mail", 1),
         chest("kp_chest2", 3, 6, "crownsworn", 1),
         chest("kp_chest3", 8, 6, "starseer", 1),
-        chest("kp_chest4", 5, 8, "mega_potion", 2),
-        chest("kp_chest5", 36, 8, "elixir", 2),
+        chest("kp_chest4", 5, 8, "rune_dark", 1),
+        chest("kp_chest5", 36, 8, "rune_holy", 1),
         barrier("sanctum_gate1", 19, 7, "gate",
                 [("if", "item:keep_sigil", say(None, "The Keep Sigil glows. The great gate grinds open.")
                   + [("sfx", "quake"), ("flag", "sanctum_open")],
@@ -669,12 +609,27 @@ def build_keep():
              show="!boss_king"),
     ]
     return {"name": "The Sunken Keep", "grid": g.rows(), "music": "keep", "entities": ents, "bg": "keep",
-            "zones": [(0, 0, 40, 40, "keep")], "rate": (12, 24)}
+            "spawns": [("keep", 13)]}
+
+
+def build_arena():
+    g = Grid(40, 28, "_")
+    g.frame("Z", 2)
+    for x, y in ((10, 8), (29, 8), (10, 19), (29, 19), (19, 6), (20, 6), (19, 21), (20, 21)):
+        g.put(x, y, "i")
+    g.ellipse(20, 14, 3, 2, "L")
+    g.rect(6, 13, 3, 2, "~")
+    g.rect(31, 13, 3, 2, "~")
+    for x, y in ((14, 11), (25, 11), (14, 17), (25, 17)):
+        g.put(x, y, "Q")
+    spawns = [(4, 4), (35, 4), (4, 23), (35, 23), (20, 3), (20, 24), (4, 14), (35, 14)]
+    return {"name": "Crystal Arena", "grid": g.rows(), "music": "boss", "entities": [], "bg": "boss",
+            "arena_spawns": spawns}
 
 
 BUILDERS = {
-    "home": build_home, "brinehollow": build_brinehollow, "overworld": build_overworld,
-    "thornwood": build_thornwood, "saltmere": build_saltmere, "grotto": build_grotto,
+    "arena": build_arena,
+    "home": build_home, "brinehollow": build_brinehollow, "thornwood": build_thornwood, "saltmere": build_saltmere, "grotto": build_grotto,
     "emberdeep": build_emberdeep, "frostspire": build_frostspire, "sunken_keep": build_keep,
 }
 

@@ -224,6 +224,12 @@ ITEMS = {
 }
 
 
+from .spells import RUNE_ITEMS as _RUNES  # noqa: E402
+
+for _rid, (_kind, _key, _name, _desc) in _RUNES.items():
+    ITEMS[_rid] = {"name": _name, "type": "rune", "desc": _desc, "price": 300 if _kind == "mod" else 400}
+
+
 def E(name, sprite, lvl, hp, atk, df, mag, res, agi, xp, gold, skills=(), weak=(), resist=(), drops=(),
       boss=False, absorb=(), palette=0, immune=()):
     return {"name": name, "sprite": sprite, "level": lvl, "hp": hp, "atk": atk, "def": df, "mag": mag,
@@ -349,12 +355,12 @@ SHOPS = {
     "brine_general": ["potion", "antidote", "ether", "smoke_bomb", "bronze_sword", "oak_staff",
                       "leather_vest", "cloth_robe"],
     "saltmere_items": ["potion", "hi_potion", "ether", "antidote", "smelling_salts", "phoenix_feather",
-                       "fire_bomb", "smoke_bomb"],
+                       "fire_bomb", "smoke_bomb", "mod_quick", "rune_bolt"],
     "saltmere_arms": ["iron_sword", "ash_rod", "iron_mace", "chain_mail", "silk_robe", "power_ring",
                       "prayer_beads", "swift_boots"],
     "camp_trader": ["hi_potion", "ether", "hi_ether", "phoenix_feather", "frost_bomb", "smelling_salts",
                     "steel_blade", "crystal_rod", "war_hammer", "scale_armor", "ranger_coat", "guard_amulet",
-                    "sage_ring", "antitoxin_charm"],
+                    "sage_ring", "antitoxin_charm", "mod_big", "rune_earth"],
     "keep_spirit": ["hi_potion", "mega_potion", "hi_ether", "elixir", "phoenix_feather", "frost_bomb",
                     "mythril_sword", "sage_staff", "holy_mace", "knight_plate", "mystic_robe", "flame_brand"],
 }
@@ -362,12 +368,12 @@ SHOPS = {
 QUESTS = {
     "main": {"name": "The Sunken Crown", "stages": {
         0: "Speak with Elder Maren in Brinehollow.",
-        1: "Find the Verdant Shard in Thornwood, north-west of the village.",
-        2: "Travel east across the bridge to the port town of Saltmere.",
-        3: "Recover the Tidal Shard from Captain Brack's Smuggler's Grotto.",
-        4: "Seek the Ember Shard deep within Emberdeep caves to the north.",
-        5: "Melt the ice wall and claim the Frost Shard in Frostspire.",
-        6: "With four shards, the Sunken Keep has risen in the southern sea. Enter it.",
+        1: "Find the Verdant Shard in Thornwood, north of the village.",
+        2: "Take Brinehollow's east road to the port town of Saltmere.",
+        3: "Recover the Tidal Shard from Captain Brack's Smuggler's Grotto (end of the south pier).",
+        4: "Get a Miner's Pass from Doran, then seek the Ember Shard in Emberdeep, up Saltmere's north road.",
+        5: "Melt the frozen passage in western Emberdeep and claim the Frost Shard in Frostspire.",
+        6: "With four shards, the Sunken Keep has risen. Its gate opens from Brinehollow's old dock.",
         7: "Defeat the Drowned King.",
         8: "The realm is saved.",
     }},
@@ -383,11 +389,11 @@ QUESTS = {
     }},
     "treasure": {"name": "X Marks the Spot", "stages": {
         0: "A pirate map from the Grotto. The code looks like a children's game... ask Pip in Brinehollow.",
-        1: "Pip says: the cove where the river meets the southern sea, on the western bank. Search the sand.",
+        1: "Pip says the X is Brinehollow's own beach, on the sand below Hilde's house.",
         2: "Completed. Brack's hidden hoard is yours.",
     }},
     "bandits": {"name": "Bandits on the Road", "stages": {
-        0: "Defeat the bandit chief camped east of the bridge.",
+        0: "Defeat the bandit chief camped in the eastern glade of Thornwood.",
         1: "Report to Captain Hale in Saltmere.",
         2: "Completed. The road is safe.",
     }},

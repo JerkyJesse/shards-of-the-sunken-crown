@@ -20,6 +20,8 @@ class Character:
         self.xp = db.xp_for_level(self.level)
         self.equip = dict(info["equip"])
         self.status = set()
+        from .spells import DEFAULT_SPELLS
+        self.spells = [dict(s) if s else None for s in DEFAULT_SPELLS[self.cls]]
         self.hp = self.max_hp
         self.mp = self.max_mp
 
@@ -103,7 +105,7 @@ class Character:
 
     def to_dict(self):
         return {"id": self.id, "level": self.level, "xp": self.xp, "hp": self.hp, "mp": self.mp,
-                "equip": self.equip, "status": sorted(self.status)}
+                "equip": self.equip, "status": sorted(self.status), "spells": self.spells}
 
     @classmethod
     def from_dict(cls, d):
@@ -111,6 +113,8 @@ class Character:
         c.xp = d["xp"]
         c.equip = dict(d["equip"])
         c.status = set(d.get("status", []))
+        if d.get("spells"):
+            c.spells = (list(d["spells"]) + [None] * 4)[:4]
         c.hp = d["hp"]
         c.mp = d["mp"]
         c.clamp()
@@ -120,7 +124,8 @@ class Character:
 class GameState:
     def __init__(self):
         self.party = [Character("kael")]
-        self.inventory = {"potion": 3, "antidote": 1, "old_map": 1}
+        self.inventory = {"potion": 3, "antidote": 1, "old_map": 1, "rune_fire": 1, "rune_life": 1, "form_bolt": 1,
+                          "form_nova": 1}
         self.gold = 80
         self.flags = set()
         self.counters = {}

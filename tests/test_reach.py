@@ -6,10 +6,10 @@ from rpg import world_data
 from rpg.mapgrid import SOLID
 
 INTERACTIVE = {"npc", "chest", "save", "boss", "door", "sign", "pickup", "barrier"}
-SKIP_NPC = {"guard_block1", "guard_block2", "miner_block"}
+SKIP_NPC = {"guard_block1", "guard_block2", "miner_block", "miner_block2"}
 
 
-def reachable_cells(m, starts, open_barriers=True):
+def reachable_cells(m, starts, open_barriers=True, gatekeepers=False):
     grid = m["grid"]
     h, w = len(grid), len(grid[0])
     warps = {(e["x"], e["y"]) for e in m["entities"] if e["type"] == "warp"}
@@ -17,7 +17,7 @@ def reachable_cells(m, starts, open_barriers=True):
     for e in m["entities"]:
         if e["type"] in INTERACTIVE and not (open_barriers and e["type"] == "barrier"):
             blockers.add((e["x"], e["y"]))
-        if e["type"] == "npc" and e["id"] in SKIP_NPC:
+        if e["type"] == "npc" and e["id"] in SKIP_NPC and not gatekeepers:
             blockers.discard((e["x"], e["y"]))
 
     def ok(x, y):
@@ -56,6 +56,8 @@ def arrival_points(mid):
 def test_everything_reachable():
     problems = []
     for mid in world_data.BUILDERS:
+        if mid == "arena":
+            continue
         m = world_data.get_map(mid)
         starts = arrival_points(mid)
         assert starts, mid
@@ -82,17 +84,22 @@ def test_everything_reachable():
     assert not problems, problems
 
 
-def test_bosses_gate_progress():
-    """With barriers closed, gated areas must actually be sealed."""
-    ow = world_data.get_map("overworld")
-    start = {(12, 35)}
-    closed = reachable_cells(ow, start, open_barriers=False)
-    for target, label in (((53, 32), "Saltmere"), ((54, 6), "Frostspire"), ((22, 45), "Sunken Keep"),
-                          ((50, 37), "Grotto")):
+def test_story_gates_seal_regions():
+    """With barriers closed (and gatekeepers in place), later regions are unreachable on foot."""
+    cases = [("brinehollow", (15, 10), (31, 17), "east road to Saltmere"),
+             ("brinehollow", (15, 10), (27, 23), "Sunken Keep dock"),
+             ("saltmere", (1, 12), (34, 16), "Grotto pier gate"),
+             ("saltmere", (1, 12), (14, 0), "Emberdeep north road"),
+             ("emberdeep", (21, 30), (0, 5), "Frostspire passage")]
+    for mid, start, target, label in cases:
+        m = world_data.get_map(mid)
+        closed = reachable_cells(m, {start}, open_barriers=False, gatekeepers=True)
         assert target not in closed, f"{label} reachable before its gate opens"
+        opened = reachable_cells(m, {start}, open_barriers=True)
+        assert target in opened, f"{label} not reachable even when open"
 
 
 if __name__ == "__main__":
     test_everything_reachable()
-    test_bosses_gate_progress()
+    test_story_gates_seal_regions()
     print("reachability ok")

@@ -137,9 +137,10 @@ class ShopScene(Scene):
 class SaveLoadScene(Scene):
     overlay = True
 
-    def __init__(self, game, mode):
+    def __init__(self, game, mode, host=None):
         super().__init__(game)
         self.mode = mode
+        self.host = host
         self.result = None
         self.menu = ui.Menu(["", "", ""], (40, 50, S.VIEW_W - 80, 3 * 60 + 14), row_h=60)
         self.msg = "Save to which slot?" if mode == "save" else "Load which file?"
@@ -152,6 +153,8 @@ class SaveLoadScene(Scene):
         if not r:
             return
         if r[0] == "cancel":
+            if self.host:
+                self.host.close()
             self.game.pop()
             return
         if r[0] != "select":
@@ -168,11 +171,11 @@ class SaveLoadScene(Scene):
                 return
             self.game.audio.sfx("save")
             state = statemod.load_game(slot)
-            from .world import WorldScene
+            from .play import PlayScene
 
             def go():
                 self.game.state = state
-                self.game.reset(WorldScene(self.game))
+                self.game.reset(PlayScene(self.game, host=self.host))
             self.game.fade_to(go)
             self.result = slot
 
