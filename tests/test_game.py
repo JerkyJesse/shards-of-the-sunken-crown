@@ -399,6 +399,13 @@ def test_menus_and_shops():
             step(g, 2, [key(X)])
             if isinstance(g.scene, MenuScene) and not g.scene.sub:
                 step(g, 2, [key(X)])
+    from rpg.scenes.menu import EquipPanel
+    g.push(MenuScene(g))
+    panel = EquipPanel(g.scene)
+    panel.optimize()
+    assert g.state.party[0].equip["weapon"] == "steel_blade", g.state.party[0].equip
+    assert g.state.has("iron_sword")
+    g.pop()
     for shop in db.SHOPS:
         g.push(ShopScene(g, shop))
         for k in (Z, Z, RIGHT, Z, X, DOWN, Z, Z, Z, X, X):

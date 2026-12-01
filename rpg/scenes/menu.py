@@ -322,12 +322,34 @@ class SkillsPanel(Panel):
 
 class EquipPanel(Panel):
     SLOTS = [("weapon", "Weapon"), ("armor", "Armor"), ("acc", "Accessory")]
+    WEIGHTS = {"warrior": {"atk": 2.0, "def": 1.2, "hp": 0.2, "agi": 0.8, "res": 0.6, "mag": 0.1, "mp": 0.1},
+               "mage": {"mag": 2.0, "res": 1.0, "mp": 0.5, "def": 0.8, "hp": 0.2, "agi": 0.6, "atk": 0.1},
+               "cleric": {"mag": 1.4, "def": 1.2, "res": 1.2, "atk": 1.0, "mp": 0.4, "hp": 0.2, "agi": 0.5}}
 
     def __init__(self, menu):
         super().__init__(menu)
         self.member = 0
-        self.slots = ui.Menu([s[1] for s in self.SLOTS], (8, 30, 220, 66), row_h=17)
+        self.slots = ui.Menu([s[1] for s in self.SLOTS] + ["Optimize"], (8, 30, 220, 84), row_h=17)
         self.choose = None
+
+    def score(self, m, item):
+        if not item:
+            return 0.0
+        w = self.WEIGHTS[m.cls]
+        return sum(w.get(k, 0) * v for k, v in db.ITEMS[item].get("stats", {}).items())
+
+    def optimize(self):
+        m = self.st.party[self.member]
+        for slot, _ in self.SLOTS:
+            best = max(self.options_for(slot), key=lambda k: self.score(m, k), default=None)
+            cur = m.equip.get(slot)
+            if best and self.score(m, best) > self.score(m, cur):
+                self.st.remove_item(best)
+                if cur:
+                    self.st.add_item(cur)
+                m.equip[slot] = best
+        m.clamp()
+        self.game.audio.sfx("confirm")
 
     def options_for(self, slot):
         m = self.st.party[self.member]
@@ -366,6 +388,9 @@ class EquipPanel(Panel):
         if r and r[0] == "cancel":
             self.close()
         elif r and r[0] == "select":
+            if r[1] == len(self.SLOTS):
+                self.optimize()
+                return
             slot = self.SLOTS[r[1]][0]
             self.choice_keys = self.options_for(slot)
             opts = [db.ITEMS[k]["name"] for k in self.choice_keys]
@@ -375,7 +400,7 @@ class EquipPanel(Panel):
             if not opts:
                 self.game.audio.sfx("buzz")
                 return
-            self.choose = ui.Menu(opts, (8, 104, 220, 156), row_h=16)
+            self.choose = ui.Menu(opts, (8, 120, 220, 140), row_h=16)
 
     def preview(self):
         if not self.choose:
@@ -404,9 +429,11 @@ class EquipPanel(Panel):
         if self.choose:
             self.choose.draw(surf)
         else:
-            box = pygame.Rect(8, 104, 220, 156)
+            box = pygame.Rect(8, 120, 220, 140)
             ui.window(surf, box)
-            ui.text(surf, "Choose a slot to change.", (box.x + 10, box.y + 10), S.UI_DIM, 12)
+            ui.text(surf, "Choose a slot to change,", (box.x + 10, box.y + 10), S.UI_DIM, 12)
+            ui.text(surf, "or Optimize to auto-equip", (box.x + 10, box.y + 26), S.UI_DIM, 12)
+            ui.text(surf, "the best gear you own.", (box.x + 10, box.y + 42), S.UI_DIM, 12)
         stats = pygame.Rect(236, 30, 236, 230)
         ui.window(surf, stats)
         ui.text(surf, f"{m.name}  Lv{m.level} {db.CLASSES[m.cls]['name']}", (stats.x + 10, stats.y + 8), S.UI_HILITE, 13)

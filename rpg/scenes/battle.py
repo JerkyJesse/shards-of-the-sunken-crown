@@ -819,10 +819,15 @@ class BattleScene(Scene):
             self.st.add_item(item)
             lines.append(f"Found {db.ITEMS[item]['name']}!")
         for p in self.party:
-            for lvl, learned in p.ref.gain_xp(xp):
+            before = {k: p.ref.stat(k) for k in ("hp", "mp", "atk", "def", "mag", "res", "agi")}
+            ups = p.ref.gain_xp(xp)
+            for lvl, learned in ups:
                 lines.append(("lvl", f"{p.name} reached level {lvl}!"))
                 for sid in learned:
                     lines.append(("lvl", f"{p.name} learned {db.SKILLS[sid]['name']}!"))
+            if ups:
+                gains = [f"{k.upper()}+{p.ref.stat(k) - v}" for k, v in before.items() if p.ref.stat(k) > v]
+                lines.append(" ".join(gains))
         for line in lines:
             if isinstance(line, tuple):
                 self.game.audio.sfx("levelup")
