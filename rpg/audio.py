@@ -354,6 +354,8 @@ class Audio:
         self.channel = None
         self.lock = threading.Lock()
         self.pending = {}
+        self.closing = threading.Event()
+        self.worker = None
         if not enabled:
             return
         try:
@@ -382,11 +384,23 @@ class Audio:
     SFX = ("hit", "crit", "magic", "fire", "ice", "bolt", "heal", "levelup", "chest", "door",
            "encounter", "run", "die", "buy", "save", "miss", "step", "quake")
 
+    def close(self, timeout=3.0):
+        """Stop the render worker and wait for it (bounded) so the mixer can be torn down safely."""
+        self.closing.set()
+        w = self.worker
+        if w is not None:
+            self.wake.set()
+            if w.is_alive() and w is not threading.current_thread():
+                w.join(timeout)
+        self.enabled = False
+
     def _work(self):
         todo = list(self.PREWARM)
         for n in self.SFX:
+            if self.closing.is_set():
+                return
             self._sfx(n)
-        while True:
+        while not self.closing.is_set():
             with self.lock:
                 name = self.requests.pop(0) if self.requests else None
             if name is None and todo:
@@ -409,6 +423,8 @@ class Audio:
             buf = render_track(self.synth, TRACKS[name])
         else:
             buf = render_jingle(self.synth, JINGLES[name])
+        if self.closing.is_set():
+            return None
         snd = self.synth.to_sound(buf)
         with self.lock:
             self.pending[name] = snd
@@ -417,7 +433,10 @@ class Audio:
     def _sfx(self, name):
         snd = self.sounds.get(name)
         if snd is None:
-            snd = self.synth.to_sound(render_sfx(self.synth, name))
+            buf = render_sfx(self.synth, name)
+            if self.closing.is_set():
+                return None
+            snd = self.synth.to_sound(buf)
             self.sounds[name] = snd
         return snd
 

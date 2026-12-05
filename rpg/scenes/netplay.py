@@ -373,7 +373,7 @@ class ArenaSetupScene(Scene):
         hosting = None
         if host:
             try:
-                hosting = net.Host()
+                hosting = net.Host(bind=net.LAN)
             except OSError as e:
                 self.game.push(DialogueScene(self.game, None, f"Could not host on port {net.DEFAULT_PORT}: {e}"))
                 return

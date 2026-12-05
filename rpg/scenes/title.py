@@ -73,7 +73,7 @@ class TitleScene(Scene):
             return
         from .. import net
         try:
-            host = net.Host()
+            host = net.Host(bind=net.LAN)
         except OSError as e:
             self.game.push(DialogueScene(self.game, None, f"Could not open port {net.DEFAULT_PORT}: {e}"))
             return

@@ -160,7 +160,7 @@ class Game:
                 self.running = False
             elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F11 and not self.headless:
                 pygame.display.toggle_fullscreen()
-            elif not self.busy and self.scene:
+            elif self.fade_dir != 1 and self.scene:
                 self.scene.handle_event(ev)
         if self.fade_dir == 1:
             self.fade = min(1.0, self.fade + dt * self.fade_speed)
@@ -198,4 +198,5 @@ class Game:
         while self.running and self.stack:
             dt = min(self.clock.tick(S.FPS) / 1000.0, 0.05)
             self.step(dt, pygame.event.get())
+        self.audio.close()
         pygame.quit()

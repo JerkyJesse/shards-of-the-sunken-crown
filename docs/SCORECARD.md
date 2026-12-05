@@ -119,3 +119,67 @@ Measured by the coordinator on 2026-12-04 in the live tree (v2-realtime working 
 | TODO.md | 0/14 leaves ended | 14/14: 6 DONE (1, 2a, 2b, 4a, 4b, 7), 8 PARKED 2026-12-10 (2c, 3, 5a-5d, 6, 8) | `TODO.md:14-30` |
 
 Boss game-s cells are mean / max over winning seeds. Game seconds are load independent; wall seconds are not.
+
+## After Wave 2
+
+Measured by Elo Star (measurement seat) on 2026-12-05 in the live tree (`v2-realtime` working copy, `HEAD cdeb2d9` plus uncommitted Wave 2 edits across 9 tracked files and 6 new files: `requirements.txt` and the 5 new `tests/test_*.py` suites), after every Wave 2 seat (`rin`, `niko`, `yui`, `aria`, `mei`, `mechapip`) posted `[done]`, with `SDL_VIDEODRIVER=dummy`, `SDL_AUDIODRIVER=dummy`, and the same environment as above. Raw logs: `.scratch/elo/logs/w2*`. Seed-range harness: `.scratch/elo/balance_range.py` (wraps `tools/balance.fight` without editing `tools/`).
+
+Machine-load caveat: wall seconds are load dependent. On the idle box after all seats parked, the 186-test suite completed in **106.72s** and **100.87s** pytest wall (108.62s and 103.16s shell wall); an earlier run while seats ran mutation harnesses in parallel took **185.59s** (`logs/w2_suite_1.log`). Game seconds (`steps * 1/30`) are seed-deterministic and load independent.
+
+| item | baseline (84641d6) | after Wave 1 (cdeb2d9) | after Wave 2 | after Wave 2 (seeds 10-19) | seeds / command |
+|---|---|---|---|---|---|
+| whole suite | 16 passed in 55.54s, 46.39s, 55.74s | 16 passed in 42.95s, then 16 passed in 39.17s | 186 passed in 106.72s, then 186 passed in 100.87s (shell 108.62s, 103.16s; 185.59s under parallel load) | — | `python -m pytest -q --durations=0 -p no:cacheprovider` |
+| ruff | Found 12 errors, exit 1 | All checks passed!, exit 0 | All checks passed!, exit 0 (0.17s shell) | — | `python -m ruff check .` |
+| `test_full_story` | PASS 2.03s | PASS 1.73s | PASS 1.73s (1.86s in isolated 3-gate run: `3 passed in 2.79s`) | — | suite run 1 (`w2_final_suite_1.log`) & `w2_final_gates.log` |
+| `test_everything_reachable` | PASS <0.005s | PASS 0.01s | PASS <0.005s (0.01s in isolated 3-gate run) | — | suite run 1 & `w2_final_gates.log` |
+| `test_story_gates_seal_regions` | PASS 0.01s | PASS 0.01s | PASS 0.01s (0.01s in isolated 3-gate run) | — | suite run 1 & `w2_final_gates.log` |
+| `test_boss_fights` | PASS 43.36s | PASS 32.29s | PASS 31.21s | — | suite run 1; the test uses seeds 0,1,2 |
+| boss clear, thornmother L9 | 10/10, 4.6 / 5.1 game-s | 10/10, 30.5 / 34.9 game-s, hp_left 83% | 10/10, 30.5 / 34.9 game-s, hp_left 83% | 10/10, 32.3 / 40.5 game-s, hp_left 86% | `python tools/balance.py 10` (0-9); `python .scratch/elo/balance_range.py 10 19` (10-19) |
+| boss clear, brack L14 | 10/10, 2.8 / 3.2 | 10/10, 27.8 / 30.0, 91% | 10/10, 27.8 / 30.0, 91% | 10/10, 27.9 / 30.0, 87% | same |
+| boss clear, wyrm L18 | 10/10, 5.3 / 5.8 | 10/10, 26.3 / 28.4, 80% | 10/10, 26.3 / 28.4, 80% | 10/10, 27.7 / 32.0, 90% | same |
+| boss clear, lich L22 | 10/10, 9.7 / 13.1 | 10/10, 25.5 / 32.9, 87% | 10/10, 25.5 / 32.9, 87% | 10/10, 26.1 / 32.4, 86% | same |
+| boss clear, king L28 | 10/10, 11.0 / 14.3 | 10/10, 27.9 / 30.7, 77% | 10/10, 27.9 / 30.7, 77% | 10/10, 27.4 / 29.9, 82% | same |
+| boss clear, total (falsifier) | 50/50 (100%) | 50/50 (100%) | 50/50 (100%) | 50/50 (100%), delta 0.0 pp — PASS | falsifier: 10-19 clear rate >10 pp below 0-9 fails wave |
+| `test_arena_bots` | RED (flaky): 1 fail in 25, ZeroDivisionError `rpg/action.py:1042` | 10/10 isolated PASS (2.15-2.26s) plus 2/2 suite PASS; cause guarded at `rpg/action.py:1056` | 10/10 isolated PASS (1.99-2.43s) plus 2/2 suite PASS (1.82s in run 1) | — | unseeded; `python -m pytest -q -p no:cacheprovider tests/test_action.py::test_arena_bots` x10 |
+| `test_network_loopback` | PASS 3/3 | PASS 2/2 (suite runs) | 3/3 isolated PASS (1.39-1.99s) plus 2/2 suite PASS (0.61s in run 1) | — | port 7791; isolated x3 + suite runs 1 & 2 |
+| tests write to real `saves/` | RED: slot3.json and options.json rewritten (rin, #15) | none: hashes identical before and after (rin, #20) | none: SHA256 identical before and after all runs (`options.json` `FAEF22B8...DDDF`, `slot3.json` `D63AB7B5...A6B8`) | — | `Get-FileHash saves/* -Algorithm SHA256` (`w2_final_saves_before.txt`, `w2_final_saves_after.txt`) |
+| TODO.md | 0/14 leaves ended | 14/14: 6 DONE (1, 2a, 2b, 4a, 4b, 7), 8 PARKED 2026-12-10 (2c, 3, 5a-5d, 6, 8) | unchanged (14/14 leaves ended) | — | `TODO.md:14-30` |
+| `test_net_guard` (new, rin) | — | — | PASS: 32 passed in 5.02s (shell 6.96s; suite call sum 4.07s) | — | `python -m pytest -q -p no:cacheprovider tests/test_net_guard.py` |
+| `test_save_migrate` (new, niko) | — | — | PASS: 33 passed in 1.27s (shell 3.32s; suite call sum 0.53s) | — | `python -m pytest -q -p no:cacheprovider tests/test_save_migrate.py` |
+| `test_fuzz` (new, yui) | — | — | PASS: 47 passed in 43.45s (shell 45.47s; suite call sum 44.78s) | 19/20 (95.0%) stricter New-Story BFS bot fights (seed 15 lich 240s timeout; 10/10 seeds clear >=1 boss) | `python -m pytest -q -p no:cacheprovider tests/test_fuzz.py` (drives seeds 10-19 across 32 required scene/panel states) |
+| `test_cold_input` (new, aria) | — | — | PASS: 21 passed in 12.99s (shell 15.48s; suite call sum 11.71s) | — | `python -m pytest -q -p no:cacheprovider tests/test_cold_input.py` |
+| `test_readme` (new, mei) | — | — | PASS: 37 passed in 4.01s (shell 5.82s; suite call sum 3.10s) | — | `python -m pytest -q -p no:cacheprovider tests/test_readme.py` |
+
+### Falsifier check (seeds 10-19 vs 0-9)
+- `tools/balance.py` `fight()` harness (identical party levels, gear, `hi_potion` x12, and 150 game-s cap): **50/50 (100%)** on seeds 0-9 (`w2b_balance_0_9.log`) vs **50/50 (100%)** on unseen seeds 10-19 (`w2b_balance_10_19.log`). Delta is **0.0 percentage points**; mean fight lengths stay within 0.1-1.8 game-s per boss (thornmother +1.8s, wyrm +1.4s, lich +0.6s, brack +0.1s, king -0.5s).
+- `tests/test_fuzz.py` stricter end-to-end New-Story BFS bot (real key inputs, 240 game-s cap, two rotated bosses per seed on seeds 10-19): **19/20 (95.0%)** fights cleared (single miss: seed 15 `lich` timeout at 240.0 game-s; 10/10 seeds clear at least one boss).
+- **Verdict**: clear rate on seeds 10-19 is **not** more than 10 points below seeds 0-9 (0.0 pp delta on the `balance.py` harness; -5.0 pp against 100% even on the stricter BFS journey bot). **The wave passes the falsifier.**
+
+### Whole-suite per-module wall (`--durations=0`, call phase, `w2_final_suite_1.log`)
+| module | tests | call-phase sum | share of call sum (105.30s) |
+|---|---|---|---|
+| `test_fuzz.py` | 47 | 44.78s | 42.5% |
+| `test_action.py` | 6 | 36.65s | 34.8% |
+| `test_cold_input.py` | 21 | 11.71s | 11.1% |
+| `test_game.py` | 8 | 4.45s | 4.2% |
+| `test_net_guard.py` | 32 | 4.07s | 3.9% |
+| `test_readme.py` | 37 | 3.10s | 2.9% |
+| `test_save_migrate.py` | 33 | 0.53s | 0.5% |
+| `test_reach.py` | 2 | 0.01s | <0.1% |
+
+Suite tails, pasted:
+- Idle run 1 (`logs/w2_final_suite_1.log`):
+```
+........................................................................ [ 38%]
+........................................................................ [ 77%]
+..........................................                               [100%]
+...
+0.01s call     tests/test_cold_input.py::test_save_options_is_atomic
+0.01s call     tests/test_save_migrate.py::test_failed_replace_keeps_old_slot_and_cleans_tmp
+0.01s setup    tests/test_save_migrate.py::test_save_fsyncs_before_replace
+0.01s setup    tests/test_save_migrate.py::test_wrong_shape_raises_named_error[{"party": [{}], "inventory": {}}]
+
+(409 durations < 0.005s hidden.  Use -vv to show these durations.)
+186 passed in 106.72s (0:01:46)
+```
+- Idle run 2 (`logs/w2_final_suite_2.log`): `(420 durations < 0.005s hidden.  Use -vv to show these durations.)` / `186 passed in 100.87s (0:01:40)`.

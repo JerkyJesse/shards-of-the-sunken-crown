@@ -1,6 +1,7 @@
 """Persistent game state: party, inventory, flags, quests, save/load."""
 import json
 import os
+import shutil
 import time
 
 from . import db
@@ -223,7 +224,7 @@ class GameState:
 
     # save/load -----------------------------------------------------------
     def to_dict(self):
-        return {"version": S.VERSION, "party": [m.to_dict() for m in self.party], "inventory": self.inventory,
+        return {"version": S.VERSION, "save_version": SAVE_VERSION, "party": [m.to_dict() for m in self.party], "inventory": self.inventory,
                 "gold": self.gold, "flags": sorted(self.flags), "counters": self.counters,
                 "quests": self.quests, "map_id": self.map_id, "pos": list(self.pos), "facing": self.facing,
                 "play_time": self.play_time, "steps": self.steps, "opened": sorted(self.opened),
@@ -250,21 +251,120 @@ class GameState:
         return g
 
 
+SAVE_VERSION = 2
+
+
+class SaveError(Exception):
+    """A save slot could not be written or read."""
+
+
+class CorruptSaveError(SaveError):
+    """A save slot exists but is truncated, not valid JSON, or structurally unusable."""
+
+
 def slot_path(slot):
     return os.path.join(S.save_dir(), f"slot{slot}.json")
 
 
+def _remove_quiet(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def _write_json_atomic(path, data):
+    """Write JSON to path.tmp, flush+fsync, then os.replace. On any failure the tmp is removed and
+    the existing file at `path` is left untouched."""
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException as exc:
+        _remove_quiet(tmp)
+        if isinstance(exc, Exception):
+            raise SaveError(f"could not write save {path}: {exc}") from exc
+        raise
+
+
 def save_game(state, slot):
     path = slot_path(slot)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(state.to_dict(), f, indent=1)
-    os.replace(tmp, path)
+    try:
+        data = state.to_dict()
+    except Exception as exc:
+        raise SaveError(f"could not serialise state for save {path}: {exc}") from exc
+    _write_json_atomic(path, data)
+
+
+def is_v1_save(d):
+    """v1 saves predate "save_version" and per-character "spells"."""
+    if d.get("save_version") is not None:
+        return False
+    return any(isinstance(m, dict) and "spells" not in m for m in d.get("party", []))
+
+
+def migrate_v1_to_v2(d):
+    """Return a v2-shaped copy of a v1 save dict (the input is not modified)."""
+    from .spells import DEFAULT_SPELLS
+    out = json.loads(json.dumps(d))
+    for m in out["party"]:
+        cls = db.HEROES[m["id"]]["cls"]
+        m["spells"] = [dict(s) if s else None for s in DEFAULT_SPELLS[cls]]
+    inv = out["inventory"]
+    for item in ("rune_fire", "rune_life", "form_bolt", "form_nova"):
+        inv.setdefault(item, 1)
+    out["save_version"] = SAVE_VERSION
+    return out
+
+
+def _backup_v1(path):
+    """Copy the original v1 file to <path>.v1.bak (byte-identical, never overwritten)."""
+    bak = path + ".v1.bak"
+    if os.path.exists(bak):
+        return bak
+    tmp = bak + ".tmp"
+    try:
+        shutil.copyfile(path, tmp)
+        os.replace(tmp, bak)
+    except BaseException:
+        _remove_quiet(tmp)
+        raise
+    return bak
 
 
 def load_game(slot):
-    with open(slot_path(slot), encoding="utf-8") as f:
-        return GameState.from_dict(json.load(f))
+    """Load a slot, migrating v1 saves in place (after backing them up). Raises SaveError /
+    CorruptSaveError (message names the slot file) instead of raw JSON/Key errors."""
+    path = slot_path(slot)
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except OSError as exc:
+        raise SaveError(f"cannot read save {path}: {exc}") from exc
+    try:
+        d = json.loads(raw.decode("utf-8"))
+        if not isinstance(d, dict):
+            raise ValueError("top level is not an object")
+        migrated = None
+        if is_v1_save(d):
+            migrated = migrate_v1_to_v2(d)
+            d = migrated
+        state = GameState.from_dict(d)
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+        raise CorruptSaveError(f"corrupt or unreadable save {path}: {type(exc).__name__}: {exc}") from exc
+    if migrated is not None:
+        try:
+            _backup_v1(path)
+        except OSError:
+            return state
+        try:
+            _write_json_atomic(path, migrated)
+        except SaveError:
+            pass
+    return state
 
 
 def slot_summary(slot):
@@ -279,7 +379,7 @@ def slot_summary(slot):
         return {"level": lead["level"], "map_id": d["map_id"], "time": d.get("play_time", 0),
                 "saved_at": d.get("saved_at", ""), "shards": sum(1 for i in range(1, 6)
                                                                   if d["inventory"].get(f"shard_{i}"))}
-    except (OSError, ValueError, KeyError, IndexError):
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         return None
 
 

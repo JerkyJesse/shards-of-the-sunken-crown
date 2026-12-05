@@ -161,7 +161,12 @@ class SaveLoadScene(Scene):
             return
         slot = r[1] + 1
         if self.mode == "save":
-            statemod.save_game(self.game.state, slot)
+            try:
+                statemod.save_game(self.game.state, slot)
+            except statemod.SaveError:
+                self.game.audio.sfx("buzz")
+                self.msg = "Save failed"
+                return
             self.game.audio.sfx("save")
             self.msg = f"Saved to slot {slot}."
             self.done_t = 0.9
@@ -169,8 +174,13 @@ class SaveLoadScene(Scene):
             if statemod.slot_summary(slot) is None:
                 self.game.audio.sfx("buzz")
                 return
+            try:
+                state = statemod.load_game(slot)
+            except statemod.SaveError:
+                self.game.audio.sfx("buzz")
+                self.msg = f"Slot {slot} is corrupt"
+                return
             self.game.audio.sfx("save")
-            state = statemod.load_game(slot)
             from .play import PlayScene
 
             def go():

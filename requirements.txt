@@ -1,0 +1,14 @@
+# Shards of the Sunken Crown - pinned to the versions measured in docs/SCORECARD.md (Environment row).
+# Python: 3.11.9 (python_requires-style note: written and measured on 3.11.x; nothing here is tested on other versions).
+#
+# Single file, two groups. Runtime = the game itself. Dev = tests, lint and the exe build.
+# Players running from source only need the runtime group:   pip install pygame==2.6.1
+# Contributors install everything:                           pip install -r requirements.txt
+
+# --- runtime ---
+pygame==2.6.1
+
+# --- dev tools (tests, lint, exe build; not needed to play) ---
+pytest==8.3.3
+ruff==0.15.12
+pyinstaller==6.20.0

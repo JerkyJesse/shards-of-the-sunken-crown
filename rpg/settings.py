@@ -68,8 +68,21 @@ def load_options():
 
 def save_options(opts):
     import json
+    tmp = None
     try:
-        with open(os.path.join(save_dir(), "options.json"), "w", encoding="utf-8") as f:
+        path = os.path.join(save_dir(), "options.json")
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(opts, f, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        tmp = None
     except OSError:
         pass
+    finally:
+        if tmp:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass

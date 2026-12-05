@@ -25,44 +25,54 @@ Save files are written to a `saves/` folder next to the executable.
 ## Run from source (any OS)
 
 ```bash
-pip install pygame
+pip install pygame==2.6.1
 python main.py
 ```
 
-Measured on Python 3.11.9 and pygame 2.6.1. Nothing else is required to play.
+**Requires Python 3.11.9** (`python_requires`-style note: the game is written and measured on 3.11.x with pygame 2.6.1; other versions are untested). Nothing else is required to play.
+
+The exact versions are pinned in [`requirements.txt`](requirements.txt): the *runtime* group is `pygame==2.6.1`; the *dev tools* group (`pytest==8.3.3`, `ruff==0.15.12`, `pyinstaller==6.20.0`) is only for contributors — `pip install -r requirements.txt` installs both.
 
 ## Controls
 
-| Action | Keys |
-| --- | --- |
-| Move | Arrow keys / WASD |
-| Attack / Talk / Confirm | Z, J, Space, Enter |
-| Cast selected spell | X, K |
-| Cast spell slot 1-4 | 1, 2, 3, 4 |
-| Cycle selected slot | Tab |
-| Dash (brief invulnerability) | Shift |
-| Drink potion / ether | Q / E |
-| Region map | M |
-| Menu (arena: spellbook) | C, Esc |
-| Fullscreen | F11 |
+| Action | Keys | Notes |
+| --- | --- | --- |
+| Move | Arrow keys, WASD | Hold to walk; movement is free, not tile-by-tile. |
+| Attack | Z, J, Space, Enter | Melee swing. Facing an NPC, chest, sign, door or save crystal, the same key talks to / opens it instead. |
+| Cast selected spell | X, K | Casts the spell in the highlighted slot (costs MP, has a cooldown). |
+| Cast spell slot | 1, 2, 3, 4 | Selects that slot and casts it immediately. |
+| Cycle spell slot | Tab | Highlights the next of the 4 slots, wrapping around. |
+| Dash | Shift | Either Shift key. Needs a direction held; 0.7 s cooldown; a very short (about 0.05 s) damage-immune burst. |
+| Drink potion | Q | Uses a Potion / Hi-Potion from the bag. Disabled in the PvP arena. |
+| Drink ether | E | Uses an Ether / Hi-Ether from the bag. Disabled in the PvP arena. |
+| Region map | M | Press M again to close it. |
+| Pause menu | C, Esc | Items, Spellcraft, Equip, Status, Quests, Bestiary, Save, Options, Quit. In the PvP arena it opens the spellbook instead. |
+| Menus: move cursor | Arrow keys, WASD | Up/Down move the cursor; Left/Right switch columns or adjust a value. |
+| Menus: confirm | Z, Space, Enter | |
+| Menus: cancel / back | X, Esc, Backspace | |
+| Fullscreen | F11 | Toggles fullscreen (ignored by the headless test driver, which the test fakes). |
+
+Co-op and PvP clients use the same field keys (Shift, Q/E, M, C/Esc, the spell and attack keys).
 
 ## Features
 
-- **Real-time combat** — free movement with collision, melee swings, a dash with invulnerability frames, knockback, burn/poison/slow/stun/regen, melee chasers and ranged casters, and boss patterns (volley, nova, charge, summon, heal).
+- **Real-time combat** — you fight on the map itself; there is no separate battle screen. Free movement with collision, melee swings, a short dash, knockback, burn/poison/slow/stun/regen, melee chasers and ranged casters, and boss patterns (volley, nova, charge, summon, heal).
 - **Party of three** — Kael the Warrior, Lyra the Mage and Brom the Cleric. Companions fight and heal on their own; a knocked-out party respawns.
-- **Spellcraft** — 8 elements × 5 shapes × 7 modifiers, with 12 named hybrids (Steam, Magma, Frost, Storm, Twilight, Plasma, ...). Each hero has 4 spell slots and a live preview. Runes come from chests, bosses and shops.
-- **Linked regions, no overworld** — Brinehollow, Thornwood, Saltmere, Emberdeep, the Grotto, Frostspire and the Sunken Keep connect directly, with story-gated roads. Monsters spawn in every dungeon.
+- **Spellcraft** — 8 elements × 5 shapes × 7 modifiers, with 12 named hybrids (Steam, Magma, Frost, Storm, Twilight, Plasma, ...). Each hero has 4 spell slots, and the Spellcraft screen shows the compiled spell's MP cost and cooldown as you build it. Runes come from chests, bosses and shops.
+- **Linked regions, no overworld** — Brinehollow, Thornwood, Saltmere, Emberdeep, the Grotto, Frostspire and the Sunken Keep connect directly, with story-gated roads; the region map (M) shows the regions.
 - **Story & side quests** — the main quest with five shards, side quests (*A Flower for Nell*, *The Lost Locket*, *Bandits on the Road*, *X Marks the Spot*), a quest log, a bestiary and an optional superboss.
-- **Co-op over IP** — host-authoritative over TCP; up to 3 friends join the campaign and take over Lyra/Brom or play as guests.
+- **Co-op over IP** — host-authoritative over TCP; up to 3 friends join the campaign (`MAX_CLIENTS = 3`, `rpg/net.py:9`) and take over Lyra/Brom or play as guests.
 - **PvP arena** — host, join, or practice against bots; first to 10 knockouts wins.
 - **Procedural chiptune soundtrack** and sound effects, synthesized with the Python standard library.
 
 ## Co-op and PvP over IP
 
-1. The host picks **Host Co-op** (or **PvP Arena → Host**) on the title screen. The game listens on **TCP port 7777**.
-2. Friends pick **Join Game** and type the host's IP (`ip` or `ip:port`).
+1. The host picks **Host Co-op** on the title screen (new story or a loaded save), or **PvP Arena → Host arena (others join)** / **Host arena + 1 bot**. Hosting opens **TCP port 7777** on all network interfaces (`net.Host(bind=net.LAN)`, `rpg/scenes/title.py:76`, `rpg/scenes/netplay.py:376`), so friends on the same LAN can connect to the host's LAN IP; the host's addresses are shown in the corner while hosting.
+2. Friends pick **Join Game** (or **PvP Arena → Join an arena**) and type the host's IP (`ip` or `ip:port`; port 7777 by default).
 3. On a LAN, allow the game (or `python.exe` when running from source) through the Windows Firewall when prompted.
 4. Over the internet, the host must forward TCP 7777 on their router to their PC and share their public IP.
+
+The networking module itself is safe by default: `net.Host()` called with no arguments binds **127.0.0.1** only (`LOOPBACK` at `rpg/net.py:10`, the `bind=LOOPBACK` default at `rpg/net.py:139`); only the title-screen host paths above opt in to LAN. Up to 3 clients can join; extra connections are told the game is full. There is no encryption or authentication — only host games with people you trust.
 
 ## Walkthrough hints (spoiler-light)
 
@@ -99,11 +109,23 @@ tools/                  exe build, icon generator, boss balance probe, map rende
 ## Tests
 
 ```bash
-python -m pytest -q     # or: cd tests && python run_all.py
+pip install -r requirements.txt
+python -m pytest -q
 python -m ruff check .
 ```
 
-The suite runs fully headless (SDL dummy drivers) and writes saves to a temporary folder, never to `saves/`. It validates every map and script, proves every chest, NPC, boss and exit is reachable on foot (and that story gates seal later regions), proves every rune is obtainable, compiles 8,000+ spell combinations, drives a combat bot through Thornwood and all five bosses, runs bot PvP in the arena, executes every NPC dialogue, round-trips saves, plays the critical path to the ending, and connects a client over loopback TCP.
+The suite runs fully headless (SDL dummy drivers) and writes saves to a temporary folder, never to `saves/`. `python tests/run_all.py` is a pytest-free runner for only the three original modules (`test_reach`, `test_game`, `test_action`); use `python -m pytest -q` for everything.
+
+| File | What it checks |
+| --- | --- |
+| `tests/test_reach.py` | every chest, NPC, boss and exit is reachable on foot; story gates seal later regions |
+| `tests/test_game.py` | maps and scripts validate, every rune is obtainable, DB consistency, save round-trip, every NPC dialogue runs, the critical path plays to the ending, menus and spellcraft, walking between regions |
+| `tests/test_action.py` | 8,000+ spell combinations compile, campaign boot, a combat bot clears Thornwood and all five bosses, bot PvP in the arena, a client connects over loopback TCP |
+| `tests/test_net_guard.py` | network hardening: loopback-by-default bind, hostile/garbage/oversized input, timeouts, ports freed on close |
+| `tests/test_save_migrate.py` | atomic saves, corrupt-save errors, v1 → v2 save migration with a byte-identical backup |
+| `tests/test_cold_input.py` | the first key after a cold start, and menu / HUD input, take effect within one frame |
+| `tests/test_fuzz.py` | seeded random-key fuzz of every scene plus a bot run, failing on exceptions and soft-locks |
+| `tests/test_readme.py` | the README's Controls table: every key is bound in `rpg/` and driven here; version pins, Tests and Build sections match the repo |
 
 `python tools/balance.py 10` prints each boss's bot clear rate and fight length in game seconds on seeds 0-9.
 `python tools/screenshots.py` regenerates the images in `docs/`.
@@ -111,11 +133,11 @@ The suite runs fully headless (SDL dummy drivers) and writes saves to a temporar
 ## Build the executable
 
 ```bash
-pip install pyinstaller
+pip install -r requirements.txt     # or just: pip install pyinstaller==6.20.0
 python tools/build_exe.py
 ```
 
-Produces `dist/ShardsOfTheSunkenCrown.exe` (single file, windowed).
+`tools/build_exe.py` first runs `tools/make_icon.py` (writes `icon.ico`), then calls PyInstaller with `--noconfirm --clean --onefile --windowed --name ShardsOfTheSunkenCrown`, keeping its work files in `build/` and its temp files in `build/tmp`. It produces `dist/ShardsOfTheSunkenCrown.exe` (single file, no console window). The exe is not built or checked by the test suite.
 
 ## Credits
 
