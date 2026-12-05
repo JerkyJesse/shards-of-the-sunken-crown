@@ -102,18 +102,67 @@ class Character:
 
     def to_dict(self):
         return {"id": self.id, "level": self.level, "xp": self.xp, "hp": self.hp, "mp": self.mp,
-                "equip": self.equip, "status": sorted(self.status), "spells": self.spells}
+                "equip": dict(self.equip), "status": sorted(self.status),
+                "spells": [dict(s) if isinstance(s, dict) else None for s in self.spells]}
 
     @classmethod
     def from_dict(cls, d):
-        c = cls(d["id"], d["level"])
-        c.xp = d["xp"]
-        c.equip = dict(d["equip"])
-        c.status = set(d.get("status", []))
-        if d.get("spells"):
-            c.spells = (list(d["spells"]) + [None] * 4)[:4]
-        c.hp = d["hp"]
-        c.mp = d["mp"]
+        from . import spells as SP
+        if not isinstance(d, dict):
+            raise ValueError("character must be a dict")
+        hid = d["id"]
+        if not isinstance(hid, str) or hid not in db.HEROES:
+            raise ValueError(f"unknown hero id: {hid!r}")
+        lvl = d["level"]
+        if isinstance(lvl, bool) or not isinstance(lvl, int) or not (1 <= lvl <= S.MAX_LEVEL):
+            raise ValueError(f"invalid level: {lvl!r}")
+        xp = d["xp"]
+        if isinstance(xp, bool) or not isinstance(xp, int) or xp < 0:
+            raise ValueError(f"invalid xp: {xp!r}")
+        hp = d["hp"]
+        mp = d["mp"]
+        if isinstance(hp, bool) or not isinstance(hp, int) or hp < 0:
+            raise ValueError(f"invalid hp: {hp!r}")
+        if isinstance(mp, bool) or not isinstance(mp, int) or mp < 0:
+            raise ValueError(f"invalid mp: {mp!r}")
+        raw_eq = d["equip"]
+        if not isinstance(raw_eq, dict):
+            raise ValueError("equip must be a dict")
+        c = cls(hid, lvl)
+        c.xp = xp
+        eq = {"weapon": None, "armor": None, "acc": None}
+        for slot, item in raw_eq.items():
+            if slot not in eq:
+                raise ValueError(f"invalid equip slot: {slot!r}")
+            if item is not None:
+                if not isinstance(item, str) or item not in db.ITEMS:
+                    raise ValueError(f"unknown equip item: {item!r}")
+                if db.ITEMS[item]["type"] != slot or not c.can_equip(item):
+                    raise ValueError(f"invalid equip {item!r} for slot {slot!r}")
+            eq[slot] = item
+        c.equip = eq
+        raw_st = d.get("status", [])
+        if not isinstance(raw_st, list) or not all(isinstance(s, str) for s in raw_st):
+            raise ValueError("status must be a list of strings")
+        c.status = set(raw_st)
+        if "spells" in d and d["spells"] is not None:
+            raw_sp = d["spells"]
+            if not isinstance(raw_sp, list):
+                raise ValueError("spells must be a list")
+            slots = []
+            for s in raw_sp[:4]:
+                if s is None:
+                    slots.append(None)
+                else:
+                    comp = SP.compile_spell(s)
+                    if comp is None:
+                        raise ValueError(f"invalid spell: {s!r}")
+                    slots.append(SP.make(comp["els"], comp["shape"], comp["mods"]))
+            while len(slots) < 4:
+                slots.append(None)
+            c.spells = slots
+        c.hp = hp
+        c.mp = mp
         c.clamp()
         return c
 
@@ -135,6 +184,7 @@ class GameState:
         self.opened = set()
         self.battles_won = 0
         self.bestiary = set()
+        self.guests = {}
 
     # inventory -----------------------------------------------------------
     def add_item(self, item, n=1):
@@ -230,6 +280,7 @@ class GameState:
                 "quests": self.quests, "map_id": self.map_id, "pos": list(self.pos), "facing": self.facing,
                 "play_time": self.play_time, "steps": self.steps, "opened": sorted(self.opened),
                 "battles_won": self.battles_won, "bestiary": sorted(self.bestiary),
+                "guests": {k: dict(v) for k, v in self.guests.items()},
                 "saved_at": time.strftime("%Y-%m-%d %H:%M")}
 
     @classmethod
@@ -253,7 +304,21 @@ class GameState:
         g.opened = set(d.get("opened", []))
         g.battles_won = d.get("battles_won", 0)
         g.bestiary = {e for e in d.get("bestiary", []) if e in db.ENEMIES}
+        g.guests = _validate_guests(d.get("guests", {}))
         return g
+
+
+def _validate_guests(raw_guests):
+    if not isinstance(raw_guests, dict):
+        raise ValueError("guests must be a dict")
+    guests = {}
+    for name, gd in raw_guests.items():
+        if not isinstance(name, str) or name.strip() != name or not (1 <= len(name) <= 12) or "\x00" in name:
+            raise ValueError(f"invalid guest key: {name!r}")
+        if not isinstance(gd, dict):
+            raise ValueError(f"invalid guest entry: {name!r}")
+        guests[name] = Character.from_dict(gd).to_dict()
+    return guests
 
 
 SAVE_VERSION = 2
@@ -436,6 +501,7 @@ def slot_summary(slot):
         saved_at = d.get("saved_at", "")
         if not isinstance(saved_at, str):
             return None
+        _validate_guests(d.get("guests", {}))
         return {"level": level, "map_id": mid, "time": play_time,
                 "saved_at": saved_at, "shards": sum(1 for i in range(1, 6)
                                                     if inv.get(f"shard_{i}"))}

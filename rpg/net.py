@@ -41,14 +41,14 @@ class Conn:
         self.sock = sock
         self.cid = cid
         self.max_line = max_line
-        self.inbox = queue.Queue()
-        self.outbox = queue.Queue()
+        self.inbox, self.outbox = queue.Queue(), queue.Queue()
         self.alive = True
         sock.settimeout(idle_timeout)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
         threading.Thread(target=self._read, daemon=True).start()
-        threading.Thread(target=self._write, daemon=True).start()
+        self._writer = threading.Thread(target=self._write, daemon=True)
+        self._writer.start()
 
     @staticmethod
     def _parse(line):
@@ -204,7 +204,7 @@ class Host:
         for c in list(self.clients.values()):
             c.send(data)
 
-    def close(self):
+    def close(self, flush=False):
         self.running = False
         try:
             self.srv.close()
@@ -213,6 +213,10 @@ class Host:
         if self._thread is not threading.current_thread():
             self._thread.join(2.0)
         for c in list(self.clients.values()):
+            if flush and c.alive:
+                c.outbox.put(None)
+                if c._writer is not threading.current_thread():
+                    c._writer.join(0.1)
             c.close()
 
 

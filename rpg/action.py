@@ -745,6 +745,9 @@ class Sim:
         a.dash_cd = max(0.0, a.dash_cd - dt)
         for i in range(4):
             a.spell_cd[i] = max(0.0, a.spell_cd[i] - dt)
+        if a.is_hero and a.hp <= 0 and not a.dead:
+            a.dead = True
+            a.respawn_t = 6.0
         if a.dead:
             if a.is_hero:
                 a.respawn_t -= dt

@@ -23,27 +23,28 @@ def font(size=14, bold=False):
 
 def text(surf, s, pos, color=S.UI_TEXT, size=14, shadow=True, center=False, right=False, bold=False):
     f = font(size, bold)
-    img = f.render(str(s), True, color)
+    clean = str(s).replace("\x00", "")
+    img = f.render(clean, True, color)
     x, y = pos
     if center:
         x -= img.get_width() // 2
     elif right:
         x -= img.get_width()
     if shadow:
-        sh = f.render(str(s), True, S.UI_SHADOW)
+        sh = f.render(clean, True, S.UI_SHADOW)
         surf.blit(sh, (x + 1, y + 1))
     surf.blit(img, (x, y))
     return img.get_width()
 
 
 def text_width(s, size=14):
-    return font(size).size(str(s))[0]
+    return font(size).size(str(s).replace("\x00", ""))[0]
 
 
 def wrap(s, width, size=14):
     f = font(size)
     lines = []
-    for para in str(s).split("\n"):
+    for para in str(s).replace("\x00", "").split("\n"):
         words = para.split(" ")
         cur = ""
         for w in words:
