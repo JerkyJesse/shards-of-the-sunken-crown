@@ -1,16 +1,18 @@
 """Shared helpers for headless tests."""
 import os
 import sys
+import tempfile
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+os.environ["SOTSC_SAVE_DIR"] = tempfile.mkdtemp(prefix="sotsc_test_saves_")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 import pygame  # noqa: E402
 
-from rpg.engine import Game, FORCED  # noqa: E402
+from rpg.engine import Game, FORCED  # noqa: E402, F401
 
 _game = None
 

@@ -20,7 +20,7 @@ class DialogueScene(Scene):
         self.rect = pygame.Rect(8, S.VIEW_H - 92, S.VIEW_W - 16, 84)
 
     def page_len(self):
-        return sum(len(l) for l in self.pages[self.page])
+        return sum(len(line) for line in self.pages[self.page])
 
     def handle_event(self, ev):
         if is_confirm(ev) or is_cancel(ev):
@@ -94,8 +94,8 @@ class ChoiceScene(Scene):
                 tab = pygame.Rect(self.box.x + 8, self.box.y - 18, w, 20)
                 ui.window(surf, tab)
                 ui.text(surf, self.who, (tab.x + 8, tab.y + 4), S.UI_HILITE, 13)
-            for i, l in enumerate(self.lines):
-                ui.text(surf, l, (self.box.x + 12, self.box.y + 10 + i * 17))
+            for i, line in enumerate(self.lines):
+                ui.text(surf, line, (self.box.x + 12, self.box.y + 10 + i * 17))
         self.menu.draw(surf)
 
 

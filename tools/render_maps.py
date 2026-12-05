@@ -1,12 +1,16 @@
-import os, sys
+import os
+import sys
+
 os.environ["SDL_VIDEODRIVER"] = "dummy"
 ROOT = sys.argv[1]
 OUT = sys.argv[2]
 sys.path.insert(0, ROOT)
-import pygame
+import pygame  # noqa: E402
+
 pygame.init()
 pygame.display.set_mode((10, 10))
-from rpg import assets, world_data, mapgrid
+from rpg import assets, world_data, mapgrid  # noqa: E402
+
 assets.init()
 for mid in world_data.BUILDERS:
     m = world_data.get_map(mid)

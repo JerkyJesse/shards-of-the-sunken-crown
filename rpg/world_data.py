@@ -245,6 +245,7 @@ def build_thornwood():
             ("!bandit_chief_down", say("Bandit Chief Rourke", "Well, well. Fresh pockets in my glade.",
                                        "Hand over your gold, or we take it off your corpse!")
              + [("battle", "bandit_chief", True, "forest"), ("flag", "bandit_chief_down"),
+                ("if", "quest:bandits==0", [("quest", "bandits", 1)], []),
                 ("say", "Bandit Chief Rourke", "Argh! Fine, fine! We're leaving!")]),
         ], show="!bandit_chief_down"),
         chest("tw_chest2", 11, 10, "form_orb", 1),
@@ -580,6 +581,8 @@ def build_keep():
                                                          "drowned his keep.",
                                                          "The Keep Sigil lies in the east wing. Please... "
                                                          "set him free."))]),
+        trigger("keep_enter", 19, 36, 2, 1, [("flag", "keep_entered"), ("quest", "main", 7)],
+                show="!keep_entered&quest:main==6"),
         crystal(22, 27),
         crystal(23, 9),
         chest("kp_sigil", 37, 6, "keep_sigil", 1),

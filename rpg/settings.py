@@ -45,12 +45,13 @@ def resource_path(rel):
 
 
 def save_dir():
-    path = os.path.join(base_dir(), "saves")
+    """Save folder: SOTSC_SAVE_DIR when set (tests use a temp dir), else <base_dir>/saves."""
+    path = os.environ.get("SOTSC_SAVE_DIR") or os.path.join(base_dir(), "saves")
     os.makedirs(path, exist_ok=True)
     return path
 
 
-DEFAULT_OPTIONS = {"music": 0.55, "sfx": 0.7, "battle_speed": 1.0, "text_speed": 1.0}
+DEFAULT_OPTIONS = {"music": 0.55, "sfx": 0.7, "text_speed": 1.0}
 
 
 def load_options():

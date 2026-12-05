@@ -5,7 +5,7 @@ import pygame
 
 from .. import db, net as netmod, settings as S, spells as SP, ui
 from ..action import Inp, Sim, T
-from ..engine import Scene, held_dir, FORCED
+from ..engine import Scene, FORCED
 from ..view import View
 from ..world_data import get_map
 from .common import DialogueScene, ChoiceScene, Toast, Wait

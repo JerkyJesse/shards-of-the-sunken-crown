@@ -4,7 +4,7 @@ import random
 
 import pygame
 
-from .. import assets, settings as S, ui
+from .. import settings as S, ui
 from ..engine import Scene, is_confirm, is_cancel
 from .common import ChoiceScene, DialogueScene
 from ..state import GameState, slot_summary, fmt_time

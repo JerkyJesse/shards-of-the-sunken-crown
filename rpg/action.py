@@ -10,6 +10,8 @@ T = 16
 STATIC_SOLID = {"npc", "chest", "save", "barrier", "boss", "sign", "door", "pickup"}
 HERO_SPEED = 92.0
 XP_MULT = 2.0
+BOSS_DMG_MULT = {"frost_lich": 0.8, "drowned_king": 0.5}
+BOSS_HP_MULT = {"thornmother": 16.0, "captain_brack": 15.0, "magma_wyrm": 6.0, "frost_lich": 7.0, "drowned_king": 3.2}
 
 
 def dist(a, b):
@@ -85,6 +87,7 @@ class Actor:
         self.edata = None
         self.eid = None
         self.boss = False
+        self.leader = None
         self.pid = None
         self.ai = None
         self.ai_t = random.uniform(0, 1)
@@ -282,7 +285,7 @@ class Sim:
         a = Actor("enemy", x, y, "enemy")
         a.edata = d
         a.eid = eid
-        a.e_hp = a.e_max = d["hp"]
+        a.e_hp = a.e_max = int(d["hp"] * BOSS_HP_MULT.get(eid, 1.0))
         a.boss = d["boss"]
         a.name = d["name"]
         a.sprite = d["sprite"]
@@ -339,6 +342,9 @@ class Sim:
         minions = [db.ENEMIES[e] for e in enemy_ids if not db.ENEMIES[e]["boss"]]
         for b in bosses:
             b.minions = [e for e in enemy_ids if not db.ENEMIES[e]["boss"]] if minions else []
+            for a in self.actors:
+                if a.id in ids and not a.boss:
+                    a.leader = b.id
         return ids
 
     # ------------------------------------------------------------ collision
@@ -428,6 +434,8 @@ class Sim:
                 mod = max(mods) if max(mods) > 0 else -1.0
         if self.mode == "arena" and tgt.is_hero and src.is_hero:
             dmg *= 0.55
+        if src.boss:
+            dmg *= BOSS_DMG_MULT.get(src.eid, 1.0)
         dmg = int(dmg * mod)
         if mod < 0:
             tgt.hp += -dmg
@@ -485,6 +493,8 @@ class Sim:
             self.add_status(tgt, "regen", regen, amt * 0.15)
 
     def kill(self, src, tgt):
+        if tgt.edata and tgt not in self.actors:
+            return
         tgt.hp = 0
         tgt.dead = True
         tgt.status.clear()
@@ -492,6 +502,12 @@ class Sim:
         self.ev("burst", x=int(tgt.x), y=int(tgt.y - 8), c=(255, 255, 255), n=24 if tgt.boss else 12)
         if tgt.edata:
             self.actors.remove(tgt)
+            if tgt.boss:
+                for m in [a for a in self.actors if a.leader == tgt.id]:
+                    self.actors.remove(m)
+                    m.hp = 0
+                    m.dead = True
+                    self.ev("burst", x=int(m.x), y=int(m.y - 8), c=(255, 255, 255), n=12)
             if self.mode == "campaign":
                 self.reward(tgt)
         else:
@@ -1018,6 +1034,7 @@ class Sim:
                     if not self.blocked(x, y, 6):
                         m = self.make_enemy(eid, x, y)
                         m.aggro = True
+                        m.leader = e.id
                         self.ev("ring", x=int(x), y=int(y - 6), r=14, c=(200, 120, 255))
         elif mv == "heal":
             amt = int(e.e_max * 0.08)
@@ -1035,8 +1052,8 @@ class Sim:
                         d = math.hypot(t.x - p.x, t.y - 6 - p.y)
                         if d < bd:
                             best, bd = t, d
-                if best:
-                    spd = math.hypot(p.vx, p.vy)
+                spd = math.hypot(p.vx, p.vy)
+                if best and spd > 1e-6:
                     dx, dy = norm(best.x - p.x, best.y - 6 - p.y)
                     k = min(1.0, sp["homing"] * dt)
                     nx, ny = norm(p.vx / spd * (1 - k) + dx * k, p.vy / spd * (1 - k) + dy * k)

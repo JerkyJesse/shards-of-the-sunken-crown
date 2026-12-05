@@ -1,4 +1,4 @@
-"""Print nearest walkable overworld cells for candidate coordinates (map-design helper)."""
+"""Print nearest walkable cells of a region map for candidate coordinates: python tools/find_spot.py <map_id> x,y ..."""
 import os
 import sys
 

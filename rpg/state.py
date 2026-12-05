@@ -62,10 +62,6 @@ class Character:
         w = self.equip.get("weapon")
         return db.ITEMS[w].get("element") if w else None
 
-    def skills(self):
-        table = db.CLASSES[self.cls]["skills"]
-        return [sid for lvl, sid in sorted(table.items()) if lvl <= self.level]
-
     def can_equip(self, item_id):
         it = db.ITEMS[item_id]
         return it.get("cat") in db.CLASSES[self.cls]["gear"]
@@ -80,7 +76,7 @@ class Character:
         return db.xp_for_level(self.level + 1) - self.xp
 
     def gain_xp(self, amount):
-        """Add XP, return list of (new_level, learned_skill_ids)."""
+        """Add XP, return list of (new_level, []) tuples; v2 has no class skill tables."""
         if not self.alive:
             return []
         self.xp += amount
@@ -88,10 +84,9 @@ class Character:
         while self.level < S.MAX_LEVEL and self.xp >= db.xp_for_level(self.level + 1):
             old_hp, old_mp = self.max_hp, self.max_mp
             self.level += 1
-            learned = [sid for lvl, sid in db.CLASSES[self.cls]["skills"].items() if lvl == self.level]
             self.hp += self.max_hp - old_hp
             self.mp += self.max_mp - old_mp
-            ups.append((self.level, learned))
+            ups.append((self.level, []))
         return ups
 
     def clamp(self):

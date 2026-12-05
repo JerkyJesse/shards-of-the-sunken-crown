@@ -1,0 +1,121 @@
+# Scorecard: v2-realtime repair lane
+
+Measured by Elo Star (measurement seat), 2026-12-04, all in the frozen worktree `.scratch/baseline` (HEAD 84641d6, no tracked edits; only an untracked `tools/balance_v2.py` that the coordinator dropped in, not imported by any test). Raw logs: `.scratch/elo/logs/`. Harnesses: `.scratch/elo/boss_seeds.py`, `.scratch/elo/arena_score.py`, `.scratch/elo/run_all.ps1`.
+Wall seconds are machine-load dependent: other seats were running pytest on the same box during parts of this pass. Game seconds (steps x 1/30) are not load dependent.
+
+## Environment
+Env: Windows-10-10.0.19045-SP0 | Python 3.11.9 (MSC v.1938 64-bit) | pygame 2.6.1 (SDL 2.28.4, IS_CE=False) | pytest 8.3.3 | ruff 0.15.12 | pyinstaller 6.20.0 (versions per Mei, #13; no pins in the repo).
+
+## BASELINE (84641d6): 16 collected, 16 passed, 0 failed, 0 skipped
+Whole suite, `python -m pytest -q --durations=0 -p no:cacheprovider` in `.scratch/baseline`:
+
+| run | result | pytest wall | shell wall |
+|---|---|---|---|
+| coordinator, 2026-12-03 22:05 (no `-p no:cacheprovider`) | 16 passed | 55.54s | 58.16s |
+| Elo run 1 (`logs/suite_1.log`) | 16 passed | 46.39s | 49.70s |
+| Elo run 2 (`logs/suite_2.log`) | 16 passed | 55.74s | 58.98s |
+
+No test disagrees between the 3 whole-suite runs. But see RED below: `test_arena_bots` failed once in isolation.
+
+### The three named gate tests
+Command: `python -m pytest -q --durations=0 -p no:cacheprovider tests/test_game.py::test_full_story tests/test_reach.py::test_everything_reachable tests/test_reach.py::test_story_gates_seal_regions` (`logs/story.log`): `3 passed in 7.69s`.
+- `test_full_story`: PASS, 3.56s (this run); 2.23s and 2.07s in suite runs 1 and 2; 2.03s in the coordinator run.
+- `test_everything_reachable`: PASS, under 0.005s (hidden by `--durations`) in every run.
+- `test_story_gates_seal_regions`: PASS, 0.01s in every run.
+
+### Boss clear rate: `test_boss_fights` setup, seeds 0-9, ONE attempt per seed
+Command, from `.scratch/baseline`: `python ../elo/boss_seeds.py 0 9` (`logs/boss_seeds_B.log`; run A, `logs/boss_seeds.log`, is the same harness before I added the fight-start marker).
+Setup is the test's own: levels 9/14/18/22/28, parties, gear, `hi_potion` x12, `random.seed(seed)`, `bot_drive` 150s, then up to 600 settle steps.
+Fight length = game steps from the first step with live enemies until the boss flag is set, times dt (1/30). Wall = test `t0` to the end of the settle loop.
+The test itself gets 3 attempts with seeds 0,1,2 per boss (tests/test_action.py:122-165), so it passes whenever any one of them clears.
+
+| boss | level | clears (seeds 0-9) | fight game-s mean | fight game-s max | wall s mean | wall s max |
+|---|---|---|---|---|---|---|
+| thornmother | 9 | 10/10 | 4.63 | 5.07 | 6.16 | 7.53 |
+| brack | 14 | 10/10 | 2.82 | 3.20 | 7.10 | 8.23 |
+| wyrm | 18 | 10/10 | 5.27 | 5.83 | 6.50 | 6.96 |
+| lich | 22 | 10/10 | 9.70 | 13.10 | 5.83 | 6.25 |
+| king | 28 | 10/10 | 11.05 | 14.30 | 12.82 | 13.13 |
+
+- 50/50 clears. Every boss falls in under 15 game seconds (TODO 2a: "bosses may be too easy" is confirmed by number).
+- Game-seconds reproduce the coordinator's `tools/balance.py 10` numbers (e.g. king 11.0/14.3, lich 9.7/13.1). They are also seed-deterministic: run A's `since_t0_s` for king seed 9 equals run B's, 12.97s.
+- Run A (no fight-start marker; time counted from `t0`, so it includes the intro dialogue): thornmother 4.83/5.27, brack 3.02/3.40, wyrm 6.64/7.20, lich 9.90/13.30, king 11.38/14.63 (mean/max). Also 10/10 each.
+- Wall seconds in run B ran 5.8-12.8s per fight because aria was running tests at the same time. Run A's wall means were 7.57/10.03/9.98/7.63/4.68s. Treat wall as noisy.
+- The bot keeps driving for the full 150 game-s after the boss dies (`total_game_s` is about 150-151 in the logs), so the cost of the test is mostly the post-win idle.
+
+### `test_arena_bots`: RED (flaky)
+- Total score (probe `python ../elo/arena_score.py`, same body as the test, 3 runs, `logs/arenascore_*.log`): `[4, 1, 0]` total 5; `[1, 4, 0]` total 5; `[2, 1, 0]` total 3. The test needs total >= 1.
+- Pytest, 3 runs of `python -m pytest -q -s --durations=0 -p no:cacheprovider tests/test_action.py::test_arena_bots`: run 1 PASS (5.46s), run 2 PASS (2.42s), **run 3 FAIL** (1.58s, `logs/arena_3.log`).
+- Failure tail, pasted:
+```
+rpg\action.py:1042: ZeroDivisionError
+tests\test_action.py:190: / rpg\engine.py:180: in step / rpg\scenes\play.py:461: in update / rpg\action.py:684: in step
+>                   nx, ny = norm(p.vx / spd * (1 - k) + dx * k, p.vy / spd * (1 - k) + dy * k)
+E                   ZeroDivisionError: float division by zero
+FAILED tests/test_action.py::test_arena_bots - ZeroDivisionError: float divis...
+1 failed in 4.14s
+```
+- Cause (read from code): `step_projectiles` homing branch, `spd = math.hypot(p.vx, p.vy)` is 0 for a stationary projectile and the next line divides by it. The test is unseeded (it never calls `random.seed`), so the failure is intermittent.
+- Rate over my later isolated reruns, 20 more runs one at a time (`pytest ... tests/test_action.py::test_arena_bots`): 0/20 failed. Over all 25 pytest executions of this test I made (3 + 2 inside the whole-suite runs + 20), 1 failed. Rarely reproduces, but under the house rule a flaky test is red.
+
+### `test_network_loopback`: PASS 3/3
+Command (alone, port 7791, never in parallel with myself): `python -m pytest -q --durations=0 -p no:cacheprovider tests/test_action.py::test_network_loopback`, 3 runs: PASS 0.70s, PASS 0.76s, PASS 0.97s (`logs/net_1..3.log`). Also PASS in both whole-suite runs (1.12s and 0.65s, per-test table below).
+
+### Whole-suite per-test wall (`--durations=0`, call phase)
+| test | coordinator | Elo run 1 | Elo run 2 |
+|---|---|---|---|
+| test_action::test_boss_fights | 43.36s | 33.25s | 43.00s |
+| test_action::test_thornwood_combat | 3.04s | 3.26s | 2.96s |
+| test_action::test_arena_bots | 1.54s | 1.49s | 1.57s |
+| test_action::test_network_loopback | 0.67s | 1.12s | 0.65s |
+| test_action::test_campaign_boot_and_walk | 0.34s | 0.25s | 0.43s |
+| test_action::test_spell_combos_compile | 0.12s | 0.13s | 0.12s |
+| test_game::test_all_npc_scripts_run | 2.61s | 2.81s | 3.21s |
+| test_game::test_full_story | 2.03s | 2.23s | 2.07s |
+| test_game::test_menus_and_spellcraft | 0.59s | 0.67s | 0.59s |
+| test_game::test_walk_between_regions | 0.08s | 0.16s | 0.08s |
+| test_game::test_save_load_roundtrip | 0.01s | 0.01s | hidden (<0.005s) |
+| test_reach::test_story_gates_seal_regions | 0.01s | 0.01s | 0.01s |
+| test_reach (everything_reachable), test_game (maps_valid, runes_obtainable, db_consistency) | <0.005s | <0.005s | <0.005s |
+
+Wall seconds per module (sum of the listed call durations; the hidden sub-0.005s ones add nothing visible):
+| module | coordinator | Elo run 1 | Elo run 2 |
+|---|---|---|---|
+| test_action.py | 49.07s | 39.50s | 48.73s |
+| test_game.py | 5.32s | 5.88s | 5.95s |
+| test_reach.py | 0.01s | 0.02s | 0.01s |
+
+`test_boss_fights` is 72-78% of the suite time. Its spread (33s to 43s) is load, not game time: all the fights are seed-deterministic.
+
+Suite tails, pasted (run 2, `logs/suite_2.log`): `16 passed in 55.74s`. Run 1: `16 passed in 46.39s`.
+
+## RED / flaky findings
+1. RED (flaky): `test_arena_bots`, 1 failure in 25 pytest executions, ZeroDivisionError at `rpg/action.py:1042`. The cause is identified above; it was reported on the board as #16.
+2. Nothing else disagreed between runs. All 16 tests passed in both whole-suite runs, the 3 named gate tests passed, `test_network_loopback` passed 3/3, and the boss bot cleared 50/50.
+
+## TODO count (the denominator for the pack)
+`TODO.md` at 84641d6, "Next steps" lines 14-30: 8 numbered items, 14 leaf lines: 1 ; 2a boss balance, 2b Thornwood L1 speed, 2c MP regen/costs/XP_MULT ; 3 hand playtest ; 4a CLASSES skill tables + SkillsPanel + "Next skill", 4b bombs/smoke bomb ; 5a client shops/inv/equip, 5b client dialogue, 5c guest saves, 5d warp wait-for-party ; 6 network hardening ; 7 docs/README/screenshots/balance.py ; 8 build and publish.
+
+## After Wave 1
+
+Measured by the coordinator on 2026-12-04 in the live tree (v2-realtime working copy, base 84641d6 plus the Wave 1 edits), with the same environment as above.
+
+| item | baseline (84641d6) | after Wave 1 | seeds / command |
+|---|---|---|---|
+| whole suite | 16 passed in 55.54s, 46.39s, 55.74s | 16 passed in 42.95s, then 16 passed in 39.17s | `python -m pytest -q --durations=0 -p no:cacheprovider` |
+| ruff | Found 12 errors, exit 1 | All checks passed!, exit 0 | `python -m ruff check .` (ruff 0.15.12 defaults; no config) |
+| `test_full_story` | PASS 2.03s | PASS 1.73s | suite run 1 |
+| `test_everything_reachable` | PASS <0.005s | PASS 0.01s | suite run 1 |
+| `test_story_gates_seal_regions` | PASS 0.01s | PASS 0.01s | suite run 1 |
+| `test_boss_fights` | PASS 43.36s | PASS 32.29s | suite run 1; the test uses seeds 0,1,2 |
+| boss clear, thornmother L9 | 10/10, 4.6 / 5.1 game-s | 10/10, 30.5 / 34.9 game-s, hp_left 83% | `python tools/balance.py 10`, seeds 0-9, 1 attempt each |
+| boss clear, brack L14 | 10/10, 2.8 / 3.2 | 10/10, 27.8 / 30.0, 91% | same |
+| boss clear, wyrm L18 | 10/10, 5.3 / 5.8 | 10/10, 26.3 / 28.4, 80% | same |
+| boss clear, lich L22 | 10/10, 9.7 / 13.1 | 10/10, 25.5 / 32.9, 87% | same |
+| boss clear, king L28 | 10/10, 11.0 / 14.3 | 10/10, 27.9 / 30.7, 77% | same |
+| `test_arena_bots` | RED (flaky): 1 fail in 25, ZeroDivisionError `rpg/action.py:1042` | 10/10 isolated PASS (2.15-2.26s) plus 2/2 suite PASS; cause guarded at `rpg/action.py:1056` | unseeded; `pytest tests/test_action.py::test_arena_bots` x10 |
+| `test_network_loopback` | PASS 3/3 | PASS 2/2 (suite runs) | port 7791 |
+| tests write to real `saves/` | RED: slot3.json and options.json rewritten (rin, #15) | none: hashes identical before and after (rin, #20) | `SOTSC_SAVE_DIR` temp dir, `rpg/settings.py:49`, `tests/helpers.py:8` |
+| TODO.md | 0/14 leaves ended | 14/14: 6 DONE (1, 2a, 2b, 4a, 4b, 7), 8 PARKED 2026-12-10 (2c, 3, 5a-5d, 6, 8) | `TODO.md:14-30` |
+
+Boss game-s cells are mean / max over winning seeds. Game seconds are load independent; wall seconds are not.

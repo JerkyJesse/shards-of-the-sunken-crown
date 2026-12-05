@@ -7,7 +7,7 @@ from .. import net, settings as S, spells as SP, ui
 from ..engine import Scene, is_confirm, is_cancel, key_dir
 from ..view import View
 from ..world_data import get_map
-from .common import ChoiceScene, DialogueScene
+from .common import DialogueScene
 from .play import ATTACK_KEYS, CAST_KEYS, SLOT_KEYS, read_move
 
 CLASSES = [("warrior", "Warrior (Kael)"), ("mage", "Mage (Lyra)"), ("cleric", "Cleric (Brom)")]

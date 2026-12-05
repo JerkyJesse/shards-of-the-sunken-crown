@@ -1,4 +1,4 @@
-"""Pause menu: items, skills, equipment, status, quests, save, options."""
+"""Pause menu: items, spellcraft, equipment, status, quests, save, options."""
 import pygame
 
 from .. import db, settings as S, ui
@@ -112,7 +112,7 @@ class Panel:
 
 
 class PartyPicker:
-    """Small helper to pick a party member (used by items/skills)."""
+    """Small helper to pick a party member (used by items)."""
 
     def __init__(self, st, rect, dead_ok=False):
         self.st = st
@@ -224,101 +224,10 @@ class ItemsPanel(Panel):
                 txt += "   (" + "/".join(users) + ")"
             ui.text(surf, txt, (desc.x + 10, desc.y + 8))
             if it["type"] == "consumable" and it.get("battle_only"):
-                ui.text(surf, "Can only be used in battle.", (desc.x + 10, desc.y + 25), S.UI_DIM, 12)
+                ui.text(surf, "Has no use in real-time play.", (desc.x + 10, desc.y + 25), S.UI_DIM, 12)
         else:
             ui.text(surf, "Nothing here.", (desc.x + 10, desc.y + 8), S.UI_DIM)
         ui.text(surf, "< > change tab", (S.VIEW_W - 12, 10), S.UI_DIM, 11, right=True)
-        if self.picker:
-            self.picker.draw(surf)
-
-
-class SkillsPanel(Panel):
-    def __init__(self, menu):
-        super().__init__(menu)
-        self.member = 0
-        self.list = ui.Menu([], (8, 30, 260, 230), row_h=16)
-        self.picker = None
-        self.refresh()
-
-    def refresh(self):
-        m = self.st.party[self.member]
-        self.skills = m.skills()
-        self.list.set_options([(db.SKILLS[s]["name"], db.SKILLS[s]["kind"] in ("heal", "cure", "revive")
-                                and m.mp >= db.SKILLS[s]["mp"] and m.alive, f"{db.SKILLS[s]['mp']} MP")
-                               for s in self.skills])
-
-    def handle_event(self, ev):
-        if self.picker:
-            r = self.picker.menu.handle(ev, self.game.audio)
-            if r and r[0] == "select":
-                self.cast(self.skills[self.list.index], self.st.party[r[1]])
-            elif r and r[0] == "cancel":
-                self.picker = None
-            return
-        d = key_dir(ev)
-        if d and d[0]:
-            self.member = (self.member + d[0]) % len(self.st.party)
-            self.refresh()
-            self.game.audio.sfx("cursor")
-            return
-        r = self.list.handle(ev, self.game.audio)
-        if r and r[0] == "cancel":
-            self.close()
-        elif r and r[0] == "select":
-            sk = db.SKILLS[self.skills[self.list.index]]
-            if sk["target"] == "allies":
-                self.cast(self.skills[self.list.index], None)
-            else:
-                self.picker = PartyPicker(self.st, (276, 30, 196, 150))
-
-    def cast(self, sid, target):
-        caster = self.st.party[self.member]
-        sk = db.SKILLS[sid]
-        if caster.mp < sk["mp"] or not caster.alive:
-            self.game.audio.sfx("buzz")
-            return
-        targets = self.st.party if target is None else [target]
-        ok = False
-        for t in targets:
-            if sk["kind"] == "heal" and t.alive and t.hp < t.max_hp:
-                t.hp = min(t.max_hp, t.hp + int(sk["power"] * caster.stat("mag") * 2.0) + 10)
-                if sk.get("cure"):
-                    t.status.clear()
-                ok = True
-            elif sk["kind"] == "cure" and t.alive and t.status:
-                t.status.clear()
-                ok = True
-            elif sk["kind"] == "revive" and not t.alive:
-                t.hp = max(1, int(t.max_hp * sk["power"]))
-                ok = True
-        if ok:
-            caster.mp -= sk["mp"]
-            self.game.audio.sfx("heal")
-        else:
-            self.game.audio.sfx("buzz")
-        self.refresh()
-
-    def draw(self, surf):
-        m = self.st.party[self.member]
-        r = pygame.Rect(8, 6, 260, 22)
-        ui.window(surf, r)
-        ui.text(surf, f"< {m.name} the {db.CLASSES[m.cls]['name']} >", (r.centerx, r.y + 4), S.UI_HILITE, 13,
-                center=True)
-        self.list.draw(surf, active=not self.picker)
-        desc = pygame.Rect(8, 266, S.VIEW_W - 16, 46)
-        ui.window(surf, desc)
-        if self.skills:
-            sk = db.SKILLS[self.skills[self.list.index]]
-            ui.text(surf, sk.get("desc", ""), (desc.x + 10, desc.y + 8))
-            ui.text(surf, f"MP {m.mp}/{m.max_mp}", (desc.right - 10, desc.y + 25), S.MP_COL, 12, right=True)
-        side = pygame.Rect(276, 190, 196, 70)
-        ui.window(surf, side)
-        nxt = [(lvl, sid) for lvl, sid in sorted(db.CLASSES[m.cls]["skills"].items()) if lvl > m.level]
-        if nxt:
-            ui.text(surf, "Next skill:", (side.x + 10, side.y + 8), S.UI_DIM, 12)
-            ui.text(surf, f"{db.SKILLS[nxt[0][1]]['name']} at Lv{nxt[0][0]}", (side.x + 10, side.y + 26), S.UI_TEXT, 13)
-        else:
-            ui.text(surf, "All skills mastered.", (side.x + 10, side.y + 8), S.UI_DIM, 12)
         if self.picker:
             self.picker.draw(surf)
 
@@ -587,8 +496,8 @@ class OptionsPanel(Panel):
 
     def __init__(self, menu):
         super().__init__(menu)
-        self.list = ui.Menu(["Music Volume", "Sound Volume", "Battle Speed", "Text Speed", "Back"],
-                            (90, 80, 300, 110), row_h=20)
+        self.list = ui.Menu(["Music Volume", "Sound Volume", "Text Speed", "Back"],
+                            (90, 80, 300, 100), row_h=20)
 
     def cycle(self, key, d):
         opts = self.game.options
@@ -610,14 +519,11 @@ class OptionsPanel(Panel):
                 opts["sfx"] = a.sfx_vol
                 a.sfx("cursor")
             elif i == 2:
-                self.cycle("battle_speed", d[0])
-                a.sfx("cursor")
-            elif i == 3:
                 self.cycle("text_speed", d[0])
                 a.sfx("cursor")
             return
         r = self.list.handle(ev, a)
-        if r and (r[0] == "cancel" or (r[0] == "select" and r[1] == 4)):
+        if r and (r[0] == "cancel" or (r[0] == "select" and r[1] == 3)):
             S.save_options(opts)
             self.close()
 
@@ -627,7 +533,7 @@ class OptionsPanel(Panel):
         for i, v in enumerate((a.music_vol, a.sfx_vol)):
             y = self.list.rect.y + 9 + i * 20
             ui.bar(surf, (self.list.rect.x + 160, y, 120, 8), v, S.UI_HILITE)
-        for i, key in enumerate(("battle_speed", "text_speed")):
+        for i, key in enumerate(("text_speed",)):
             y = self.list.rect.y + 7 + (i + 2) * 20
             v = self.game.options.get(key, 1.0)
             label = min(self.SPEEDS, key=lambda s: abs(s[0] - v))[1]

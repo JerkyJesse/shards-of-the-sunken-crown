@@ -8,7 +8,7 @@ import time
 from helpers import game, step, key, Z, X, FORCED, ROOT
 import pygame
 
-from rpg import db, spells as SP
+from rpg import spells as SP
 from rpg.state import GameState, Character
 
 SHOTS = os.path.join(ROOT, ".scratch")
@@ -29,11 +29,9 @@ def make_state(level=1, party=("kael",), mid="home", pos=(2, 3)):
 def bot_drive(g, scene, seconds, cast_every=0.8):
     """Steer local player toward the nearest enemy, swing and cast. Returns kills."""
     sim = scene.sim
-    kills0 = len(sim.state.bestiary)
     t = 0.0
     cast_t = 0.0
     dt = 1 / 30
-    gone = 0
     start = len(sim.enemies())
     while t < seconds:
         me = sim.player(0)
