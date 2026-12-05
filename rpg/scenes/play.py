@@ -1,4 +1,5 @@
 """Real-time play scene (single player, co-op host, PvP arena host) and the story script interpreter."""
+import math
 import random
 
 import pygame
@@ -17,6 +18,53 @@ MENU_KEYS = (pygame.K_ESCAPE, pygame.K_c)
 ITEM_QUEST_HOOKS = {"lost_locket": ("locket", 0, 1), "moonpetal": ("moonpetal", 0, 1),
                     "treasure_map": ("treasure", -1, 0)}
 DIRV = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
+HOST_ONLY_OPS = frozenset(("battle", "warp", "save", "ending"))
+SELLABLE_TYPES = ("consumable", "weapon", "armor", "acc")
+EQUIP_SLOTS = ("weapon", "armor", "acc")
+
+
+def _strict_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _script_shops(script):
+    """Return shop ids referenced anywhere inside a script."""
+    out = []
+    for cmd in script or ():
+        if not cmd:
+            continue
+        op = cmd[0]
+        if op == "shop" and len(cmd) > 1 and cmd[1] in db.SHOPS:
+            out.append(cmd[1])
+        elif op == "choice" and len(cmd) > 2:
+            for opt in cmd[2]:
+                if len(opt) > 1:
+                    out.extend(_script_shops(opt[1]))
+        elif op == "if" and len(cmd) > 2:
+            out.extend(_script_shops(cmd[2]))
+            if len(cmd) > 3:
+                out.extend(_script_shops(cmd[3]))
+    return out
+
+
+def _script_has_host_op(script):
+    """Return True if a script contains any op that must run on the host."""
+    for cmd in script or ():
+        if not cmd:
+            continue
+        op = cmd[0]
+        if op in HOST_ONLY_OPS:
+            return True
+        if op == "choice" and len(cmd) > 2:
+            for opt in cmd[2]:
+                if len(opt) > 1 and _script_has_host_op(opt[1]):
+                    return True
+        elif op == "if" and len(cmd) > 2:
+            if _script_has_host_op(cmd[2]):
+                return True
+            if len(cmd) > 3 and _script_has_host_op(cmd[3]):
+                return True
+    return False
 
 
 def read_move():
@@ -111,9 +159,7 @@ class ScriptRunner:
                     yield Toast(g, f"{label}: {q['name']}", 1.8)
                 sc.refresh_statics()
             elif op == "heal":
-                st.restore_all()
-                for h in sc.sim.heroes():
-                    h.dead = False
+                sc.heal_all_heroes()
             elif op == "inn":
                 price, who = cmd[1], cmd[2]
                 ch = ChoiceScene(g, f"Welcome, travelers! A warm bed is {price} gold per night. Stay?",
@@ -122,7 +168,7 @@ class ScriptRunner:
                 if ch.result == 0:
                     if st.gold >= price:
                         st.gold -= price
-                        st.restore_all()
+                        sc.heal_all_heroes()
                         g.audio.jingle("fanfare")
                         sc.flash = 1.0
                         yield Wait(g, 1.6)
@@ -142,7 +188,7 @@ class ScriptRunner:
                 enemies = group if isinstance(group, list) else db.BOSS_GROUPS[group]
                 boss = cmd[2] if len(cmd) > 2 else False
                 music = cmd[4] if len(cmd) > 4 else ("boss" if boss else "battle")
-                if self.source is not None:
+                if self.source is not None and self.source.get("type") in ("boss", "npc"):
                     sc.sim.hidden.add(self.source["id"])
                     cx = self.source["x"] * T + 8
                     cy = self.source["y"] * T + 12
@@ -156,7 +202,7 @@ class ScriptRunner:
                 sc.combat_music = False
                 if sc.sim.game_over:
                     return
-                if self.source is not None:
+                if self.source is not None and self.source.get("type") in ("boss", "npc"):
                     sc.sim.hidden.discard(self.source["id"])
                 g.audio.jingle("victory")
                 yield Wait(g, 1.2)
@@ -168,6 +214,7 @@ class ScriptRunner:
             elif op == "save":
                 from .shop import SaveLoadScene
                 sc.sync_state_pos()
+                sc.store_guests()
                 yield SaveLoadScene(g, "save")
             elif op == "warp":
                 sc.group_warp(cmd[1], cmd[2], cmd[3])
@@ -184,6 +231,133 @@ class ScriptRunner:
                 g.fade_to(lambda: g.reset(EndingScene(g)), 1.0)
                 yield Wait(g, 3.0)
                 return
+
+
+class RemoteScriptRunner:
+    """Runs a non-battle, non-warp script interactively for one connected network client."""
+
+    def __init__(self, scene, cid, script, source=None):
+        self.scene = scene
+        self.cid = cid
+        self.game = scene.game
+        self.state = scene.game.state
+        self.source = source
+        self.waiting = None
+        self.choice_result = 0
+        self.done = False
+        self.gen = self.run(script)
+
+    def _dlg(self, who, text):
+        mid = self.scene.next_dlg_id()
+        self.waiting = ("dlg", mid)
+        if self.scene.net:
+            self.scene.net.send(self.cid, {"t": "dlg", "id": mid, "who": who, "text": text})
+        yield ("dlg", mid)
+
+    def _choice(self, prompt, options, who=None):
+        mid = self.scene.next_dlg_id()
+        opts = list(options)
+        self.waiting = ("choice", mid, len(opts))
+        if self.scene.net:
+            self.scene.net.send(self.cid, {"t": "choice", "id": mid, "who": who, "prompt": prompt, "options": opts})
+        yield ("choice", mid)
+        return self.choice_result
+
+    def step(self):
+        if self.done or self.waiting is not None:
+            return not self.done
+        try:
+            next(self.gen)
+        except StopIteration:
+            self.done = True
+            return False
+        return True
+
+    def on_dlg_next(self, mid):
+        if self.waiting and self.waiting[0] == "dlg" and _strict_int(mid) and self.waiting[1] == mid:
+            self.waiting = None
+            self.step()
+
+    def on_choice_pick(self, mid, index):
+        if self.waiting and self.waiting[0] == "choice" and _strict_int(mid) and self.waiting[1] == mid:
+            if _strict_int(index) and 0 <= index < self.waiting[2]:
+                self.choice_result = index
+                self.waiting = None
+                self.step()
+
+    def run(self, script):
+        st = self.state
+        sc = self.scene
+        for cmd in script:
+            op = cmd[0]
+            if op == "say":
+                yield from self._dlg(cmd[1], cmd[2])
+            elif op == "choice":
+                opts = [o[0] for o in cmd[2]]
+                if not opts:
+                    continue
+                idx = yield from self._choice(cmd[1], opts)
+                yield from self.run(cmd[2][idx][1])
+            elif op == "if":
+                branch = cmd[2] if st.check(cmd[1]) else (cmd[3] if len(cmd) > 3 else [])
+                yield from self.run(branch)
+            elif op == "flag":
+                st.flags.add(cmd[1])
+                sc.refresh_statics()
+            elif op == "unflag":
+                st.flags.discard(cmd[1])
+                sc.refresh_statics()
+            elif op == "give":
+                item, n = cmd[1], cmd[2]
+                st.add_item(item, n)
+                name = db.ITEMS[item]["name"]
+                msg = f"Obtained {name}" + (f" x{n}!" if n > 1 else "!")
+                if db.ITEMS[item]["type"] == "rune":
+                    msg += " New spellcraft option unlocked."
+                hook = ITEM_QUEST_HOOKS.get(item)
+                if hook and st.quest_stage(hook[0]) == hook[1]:
+                    st.set_quest(hook[0], hook[2])
+                sc.refresh_statics()
+                yield from self._dlg(None, msg)
+            elif op == "take":
+                st.remove_item(cmd[1], cmd[2])
+            elif op == "gold":
+                st.gold += cmd[1]
+                yield from self._dlg(None, f"Received {cmd[1]} gold.")
+            elif op == "quest":
+                st.set_quest(cmd[1], cmd[2])
+                sc.refresh_statics()
+            elif op == "heal":
+                sc.heal_all_heroes()
+            elif op == "inn":
+                price, who = cmd[1], cmd[2]
+                idx = yield from self._choice(
+                    f"Welcome, travelers! A warm bed is {price} gold per night. Stay?",
+                    ["Stay", "Leave"], who=who)
+                if idx == 0:
+                    if st.gold >= price:
+                        st.gold -= price
+                        sc.heal_all_heroes()
+                        self.game.audio.jingle("fanfare")
+                        sc.flash = 1.0
+                        yield from self._dlg(who, "Good morning! Your party is fully rested.")
+                        self.game.audio.music(sc.map["music"])
+                    else:
+                        yield from self._dlg(who, "Sorry, you can't afford it.")
+            elif op == "shop":
+                sc.open_client_shop(self.cid, cmd[1])
+            elif op == "recruit":
+                c = st.recruit(cmd[1])
+                if c:
+                    sc.add_companion(c)
+                    sc.flags_ver += 1
+            elif op == "sfx":
+                self.game.audio.sfx(cmd[1])
+            elif op == "music":
+                self.game.audio.music(cmd[1])
+            elif op == "shake":
+                self.game.audio.sfx("quake")
+                sc.shake = max(sc.shake, 1.2)
 
 
 class PlayScene(Scene):
@@ -209,6 +383,9 @@ class PlayScene(Scene):
         self.cooldown_trigger = 0.0
         self.boss_lock = set()
         self.end_t = None
+        self.remote_runners = {}
+        self._dlg_seq = 0
+        self.pending_warp = None
         st = game.state
         if mode == "arena":
             self.setup_arena(bots)
@@ -272,6 +449,12 @@ class PlayScene(Scene):
         self.banner = [self.map["name"], 2.5]
         self.game.audio.music(self.map["music"])
         self.runner = None
+        self.remote_runners = {}
+        self.pending_warp = None
+        for info in self.net_clients.values():
+            info.pop("shop", None)
+        if self.net and self.net_clients:
+            self.net.broadcast({"t": "ui_reset"})
         self.boss_lock = set()
         self.cooldown_trigger = 0.6
         self.flags_ver += 1
@@ -306,6 +489,96 @@ class PlayScene(Scene):
         if h and self.mode == "campaign":
             self.game.state.pos = (int(h.x // T), int(h.y // T))
             self.game.state.facing = h.dir
+
+    def store_guests(self):
+        """Persist connected guest characters into GameState.guests."""
+        if self.mode != "campaign":
+            return
+        st = self.game.state
+        for info in self.net_clients.values():
+            gc = info.get("guest_char")
+            if gc is not None:
+                st.guests[info["name"]] = gc.to_dict()
+
+    def heal_all_heroes(self):
+        """Restore HP, MP, status and alive state on all party members and connected guests."""
+        self.game.state.restore_all()
+        for h in self.sim.heroes():
+            if h.char:
+                h.char.full_restore()
+            h.dead = False
+            h.respawn_t = 0.0
+            h.status.clear()
+
+    def _locked_sources(self):
+        out = set()
+        if self.runner and self.runner.source and "id" in self.runner.source:
+            out.add(self.runner.source["id"])
+        for rr in self.remote_runners.values():
+            if rr.source and "id" in rr.source:
+                out.add(rr.source["id"])
+        return out
+
+    def next_dlg_id(self):
+        self._dlg_seq += 1
+        return self._dlg_seq
+
+    def cid_for_pid(self, pid):
+        for cid, info in self.net_clients.items():
+            if info["pid"] == pid:
+                return cid
+        return None
+
+    def shop_near(self, actor):
+        """Return the first shop id offered by a visible npc or door within 48 px of actor."""
+        if not actor:
+            return None
+        for ent in self.sim.statics:
+            if ent.get("type") not in ("npc", "door"):
+                continue
+            ex = ent["x"] * T + 8
+            ey = ent["y"] * T + 8
+            if math.hypot(actor.x - ex, actor.y - ey) <= 48.0:
+                for _cond, script in ent.get("talk") or ():
+                    shops = _script_shops(script)
+                    if shops:
+                        return shops[0]
+        return None
+
+    def send_shop_state(self, cid, sid, msg="Welcome! Take a look."):
+        if not self.net or sid not in db.SHOPS:
+            return
+        st = self.game.state
+        inv = {k: v for k, v in st.inventory.items() if k in db.ITEMS and db.ITEMS[k]["type"] in SELLABLE_TYPES}
+        self.net.send(cid, {"t": "shop", "shop": sid, "stock": list(db.SHOPS[sid]),
+                            "gold": st.gold, "inv": inv, "msg": msg})
+
+    def open_client_shop(self, cid, sid, msg="Welcome! Take a look."):
+        info = self.net_clients.get(cid)
+        if not info or sid not in db.SHOPS:
+            return
+        info["shop"] = sid
+        self.send_shop_state(cid, sid, msg)
+
+    def send_inv(self, cid):
+        info = self.net_clients.get(cid)
+        if not info or not self.net:
+            return
+        a = self.sim.player(info["pid"])
+        if not a:
+            return
+        st = self.game.state
+        self.net.send(cid, {"t": "inv", "gold": st.gold, "items": dict(st.inventory),
+                            "equip": dict(a.char.equip), "name": a.char.name, "cls": a.char.cls})
+
+    def start_remote_script(self, cid, script, source=None):
+        if cid in self.remote_runners:
+            return
+        rr = RemoteScriptRunner(self, cid, script, source)
+        self.remote_runners[cid] = rr
+        rr.step()
+        if rr.done:
+            self.remote_runners.pop(cid, None)
 
     # ------------------------------------------------------------ scripts
     def run_script(self, script, source=None):
@@ -344,29 +617,53 @@ class PlayScene(Scene):
     def interact(self, a, ent):
         st = self.game.state
         t = ent["type"]
+        if ent.get("id") in self._locked_sources():
+            return
+        cid = self.cid_for_pid(a.pid) if a.pid is not None and a.pid != 0 else None
+        if cid is not None:
+            if cid in self.remote_runners:
+                return
+            if t == "chest":
+                if ent["id"] in st.opened:
+                    self.start_remote_script(cid, [("say", None, "The chest is empty.")], ent)
+                    return
+                st.opened.add(ent["id"])
+                self.flags_ver += 1
+                if ent.get("gold"):
+                    self.start_remote_script(cid, [("gold", ent["gold"])], ent)
+                else:
+                    self.start_remote_script(cid, [("give", ent["item"], ent.get("n", 1))], ent)
+                return
+            if t != "save":
+                script = self.talk_script(ent)
+                if not script:
+                    return
+                if t != "boss" and not _script_has_host_op(script):
+                    self.start_remote_script(cid, script, ent)
+                    return
+                self.run_script(script, ent)
+                return
         if t == "chest":
             if ent["id"] in st.opened:
-                self.run_script([("say", None, "The chest is empty.")])
+                self.run_script([("say", None, "The chest is empty.")], ent)
                 return
             st.opened.add(ent["id"])
             self.flags_ver += 1
             if ent.get("gold"):
-                self.run_script([("gold", ent["gold"])])
+                self.run_script([("gold", ent["gold"])], ent)
             else:
-                self.run_script([("give", ent["item"], ent.get("n", 1))])
+                self.run_script([("give", ent["item"], ent.get("n", 1))], ent)
             return
         if t == "save":
             self.game.audio.sfx("heal")
-            st.restore_all()
-            for h in self.sim.heroes():
-                h.dead = False
+            self.heal_all_heroes()
             self.flash = 0.8
             self.run_script([("say", None, "The crystal's light washes over you. Your party is fully restored."),
-                             ("choice", "Save your progress?", [("Save", [("save",)]), ("Not now", [])])])
+                             ("choice", "Save your progress?", [("Save", [("save",)]), ("Not now", [])])], ent)
             return
         script = self.talk_script(ent)
         if script:
-            self.run_script(script, ent if t in ("boss", "npc") else None)
+            self.run_script(script, ent)
 
     # ------------------------------------------------------------ input
     def handle_event(self, ev):
@@ -446,8 +743,18 @@ class PlayScene(Scene):
             return
         if self.runner and top:
             self.pump()
+        for cid, rr in list(self.remote_runners.items()):
+            rr.step()
+            if rr.done:
+                self.remote_runners.pop(cid, None)
         for a in self.sim.heroes():
             if a.pid is None or a.pid not in self.sim.inputs:
+                continue
+            cid = self.cid_for_pid(a.pid) if a.pid != 0 else None
+            if cid is not None and cid in self.remote_runners:
+                pi = self.sim.inputs[a.pid]
+                pi.mx = pi.my = 0.0
+                pi.clear_edges()
                 continue
             pi = self.sim.inputs[a.pid]
             if pi.atk and a.alive and not self.runner:
@@ -472,8 +779,31 @@ class PlayScene(Scene):
         if self.mode == "arena":
             self.update_arena(dt)
         elif not self.runner:
-            self.check_world_triggers()
+            if top:
+                self.update_pending_warp(dt)
+                self.check_world_triggers()
         self.send_net(dt)
+
+    def update_pending_warp(self, dt):
+        pw = self.pending_warp
+        if not pw:
+            return
+        tx, ty = pw["tx"] * T + 8, pw["ty"] * T + 8
+        trig = self.sim.player(pw["pid"])
+        if not trig or not trig.alive or math.hypot(trig.x - tx, trig.y - ty) > 32.0:
+            self.pending_warp = None
+            return
+        if not self.net_clients:
+            w = pw["w"]
+            self.pending_warp = None
+            self.group_warp(w["to"], w["tx"], w["ty"], w["dir"])
+            return
+        pw["t"] += dt
+        living = [h for h in self.sim.heroes() if h.pid is not None and h.alive]
+        if all(math.hypot(h.x - tx, h.y - ty) <= 64.0 for h in living) or pw["t"] >= 15.0:
+            w = pw["w"]
+            self.pending_warp = None
+            self.group_warp(w["to"], w["tx"], w["ty"], w["dir"])
 
     def check_world_triggers(self):
         if self.cooldown_trigger > 0:
@@ -484,6 +814,17 @@ class PlayScene(Scene):
             tx, ty = int(a.x // T), int((a.y - 2) // T)
             w = self.sim.warp_at(tx, ty)
             if w:
+                if self.pending_warp is not None:
+                    continue
+                if self.mode == "campaign" and self.net_clients:
+                    wx, wy = tx * T + 8, ty * T + 8
+                    living = [h for h in self.sim.heroes() if h.pid is not None and h.alive]
+                    if not all(math.hypot(h.x - wx, h.y - wy) <= 64.0 for h in living):
+                        self.pending_warp = {"w": w, "pid": a.pid, "tx": tx, "ty": ty, "t": 0.0}
+                        msg = f"{a.name} is waiting at the exit. Gather up to travel together!"
+                        self.net_say(None, msg)
+                        self.view.msgs.append([msg, 4.0])
+                        return
                 self.group_warp(w["to"], w["tx"], w["ty"], w["dir"])
                 return
             for e in self.sim.statics:
@@ -519,15 +860,26 @@ class PlayScene(Scene):
     def end_net(self, reason):
         if self.net:
             self.net.broadcast({"t": "end", "reason": reason})
-            self.net.close()
+            self.net.close(flush=True)
             self.net = None
 
     def claim_for_client(self, cid, actor):
-        pid = self.net_clients[cid]["pid"]
+        info = self.net_clients[cid]
+        pid = info["pid"]
+        old = self.sim.player(pid)
+        if old and old is not actor and info.get("guest_char") is not None:
+            if self.mode == "campaign":
+                self.game.state.guests[info["name"]] = info["guest_char"].to_dict()
+            if old in self.sim.actors:
+                self.sim.actors.remove(old)
+            info.pop("guest_char", None)
         actor.pid = pid
         actor.ai = None
         self.sim.inputs.setdefault(pid, Inp())
-        self.net_clients[cid]["guest"] = False
+        info["guest"] = False
+        if self.net:
+            self.net.send(cid, {"t": "welcome", "pid": pid, "mode": self.mode, "cls": actor.char.cls,
+                                "spells": actor.char.spells, "name": actor.char.name})
 
     def poll_net(self):
         """Process incoming peer messages while guarding malformed or duplicate protocol frames."""
@@ -547,7 +899,8 @@ class PlayScene(Scene):
                     continue
                 pid = cid
                 raw_name = msg.get("name")
-                name = raw_name.strip()[:12] if isinstance(raw_name, str) and raw_name.strip() else f"Player{cid}"
+                cleaned = "".join(ch for ch in raw_name if ch >= " ").strip()[:12] if isinstance(raw_name, str) else ""
+                name = cleaned or f"Player{cid}"[:12]
                 info = {"pid": pid, "name": name, "guest": False}
                 self.net_clients[cid] = info
                 raw_cls = msg.get("cls")
@@ -566,8 +919,24 @@ class PlayScene(Scene):
                 if actor is None:
                     from ..state import Character
                     hid = {"warrior": "kael", "mage": "lyra", "cleric": "brom"}.get(want, "lyra")
-                    lvl = self.game.state.party[0].level if self.mode == "campaign" else 20
-                    c = Character(hid, lvl)
+                    active_guests = {inf["name"] for ocid, inf in self.net_clients.items()
+                                     if ocid != cid and inf.get("guest_char") is not None}
+                    duplicate_guest = info["name"] in active_guests
+                    if duplicate_guest:
+                        suf = f"_{cid}"
+                        info["name"] = (info["name"][:max(0, 12 - len(suf))] + suf)[:12]
+                    saved = (self.game.state.guests.get(info["name"])
+                             if self.mode == "campaign" and not duplicate_guest else None)
+                    if isinstance(saved, dict) and saved.get("id") == hid:
+                        try:
+                            c = Character.from_dict(saved)
+                        except (KeyError, TypeError, ValueError):
+                            c = Character(hid, self.game.state.party[0].level)
+                        if c.hp <= 0:
+                            c.hp = max(1, c.max_hp // 2)
+                    else:
+                        lvl = self.game.state.party[0].level if self.mode == "campaign" else 20
+                        c = Character(hid, lvl)
                     if self.mode == "arena":
                         self.prep_arena_char(c)
                     c.name = info["name"]
@@ -578,6 +947,7 @@ class PlayScene(Scene):
                         actor.x, actor.y = tx * T + 8, ty * T + 10
                     elif lead:
                         actor.x, actor.y = lead.x, lead.y
+                    info["guest"] = True
                     info["guest_char"] = c
                 else:
                     actor.pid = pid
@@ -605,9 +975,182 @@ class PlayScene(Scene):
                         slots.append(None)
                     a.char.spells = slots
                     a.refresh_spells()
+            elif t == "shop_open" and cid in self.net_clients:
+                info = self.net_clients[cid]
+                a = self.sim.player(info["pid"])
+                near = self.shop_near(a) if self.mode == "campaign" else None
+                want = msg.get("shop")
+                if want is None:
+                    sid = near
+                elif isinstance(want, str) and want in db.SHOPS and want == near:
+                    sid = want
+                else:
+                    sid = None
+                if sid:
+                    self.open_client_shop(cid, sid)
+                else:
+                    self.net.send(cid, {"t": "shop_err", "msg": "No shop nearby."})
+            elif t == "buy" and cid in self.net_clients:
+                info = self.net_clients[cid]
+                sid = info.get("shop")
+                item = msg.get("item")
+                n = msg.get("n", 1)
+                if self.mode != "campaign" or not sid or sid not in db.SHOPS:
+                    continue
+                a = self.sim.player(info["pid"])
+                if not a or not a.alive or self.shop_near(a) != sid:
+                    info.pop("shop", None)
+                    self.net.send(cid, {"t": "shop_err", "msg": "No shop nearby."})
+                    continue
+                if not isinstance(item, str) or item not in db.SHOPS[sid]:
+                    continue
+                if not _strict_int(n) or not (1 <= n <= 99):
+                    continue
+                st = self.game.state
+                it = db.ITEMS[item]
+                cost = it["price"] * n
+                if st.gold >= cost:
+                    st.gold -= cost
+                    st.add_item(item, n)
+                    if it["type"] == "rune":
+                        self.flags_ver += 1
+                    self.send_shop_state(cid, sid, f"Bought {n} {it['name']}. Thank you!")
+                else:
+                    self.send_shop_state(cid, sid, "You can't afford that.")
+            elif t == "sell" and cid in self.net_clients:
+                info = self.net_clients[cid]
+                sid = info.get("shop")
+                item = msg.get("item")
+                n = msg.get("n", 1)
+                if self.mode != "campaign" or not sid or sid not in db.SHOPS:
+                    continue
+                a = self.sim.player(info["pid"])
+                if not a or not a.alive or self.shop_near(a) != sid:
+                    info.pop("shop", None)
+                    self.net.send(cid, {"t": "shop_err", "msg": "No shop nearby."})
+                    continue
+                if not isinstance(item, str) or item not in db.ITEMS:
+                    continue
+                if not _strict_int(n) or not (1 <= n <= 99):
+                    continue
+                it = db.ITEMS[item]
+                if it["type"] not in SELLABLE_TYPES or it.get("price", 0) <= 0:
+                    continue
+                st = self.game.state
+                have = st.count(item)
+                if have <= 0:
+                    continue
+                qty = min(n, have)
+                gain = it["price"] // 2 * qty
+                st.gold += gain
+                st.remove_item(item, qty)
+                self.send_shop_state(cid, sid, f"Sold {qty} {it['name']} for {gain}G.")
+            elif t == "shop_close" and cid in self.net_clients:
+                self.net_clients[cid].pop("shop", None)
+            elif t == "inv_req" and cid in self.net_clients:
+                self.send_inv(cid)
+            elif t == "use" and cid in self.net_clients:
+                if self.mode != "campaign":
+                    continue
+                item = msg.get("item")
+                if not isinstance(item, str) or item not in db.ITEMS:
+                    continue
+                it = db.ITEMS[item]
+                if it["type"] != "consumable" or it.get("battle_only") or "effect" not in it:
+                    continue
+                st = self.game.state
+                a = self.sim.player(self.net_clients[cid]["pid"])
+                if not a or not st.has(item):
+                    self.send_inv(cid)
+                    continue
+                eff, val = it["effect"]
+                if eff == "heal_all":
+                    targets = [(h, h.char) for h in self.sim.heroes()]
+                elif eff == "revive":
+                    if not a.char.alive:
+                        targets = [(a, a.char)]
+                    else:
+                        fallen = next((h for h in self.sim.heroes() if not h.char.alive), None)
+                        targets = [(fallen, fallen.char)] if fallen else []
+                else:
+                    targets = [(a, a.char)]
+                ok = False
+                for ha, m in targets:
+                    if eff == "revive":
+                        if not m.alive:
+                            m.hp = max(1, int(m.max_hp * val))
+                            ha.dead = False
+                            ok = True
+                        continue
+                    if not m.alive:
+                        continue
+                    if eff in ("heal", "heal_all") and m.hp < m.max_hp:
+                        m.hp = min(m.max_hp, m.hp + val)
+                        ok = True
+                    elif eff == "mp" and m.mp < m.max_mp:
+                        m.mp = min(m.max_mp, m.mp + val)
+                        ok = True
+                    elif eff == "full":
+                        m.hp, m.mp = m.max_hp, m.max_mp
+                        ok = True
+                    elif eff == "cure":
+                        if val == "all":
+                            if m.status or ha.status:
+                                m.status.clear()
+                                ha.status.clear()
+                                ok = True
+                        elif val in m.status or val in ha.status:
+                            m.status.discard(val)
+                            ha.status.pop(val, None)
+                            ok = True
+                if ok:
+                    st.remove_item(item)
+                self.send_inv(cid)
+            elif t == "equip" and cid in self.net_clients:
+                if self.mode != "campaign":
+                    continue
+                slot = msg.get("slot")
+                item = msg.get("item")
+                if not isinstance(slot, str) or slot not in EQUIP_SLOTS:
+                    continue
+                a = self.sim.player(self.net_clients[cid]["pid"])
+                if not a:
+                    continue
+                st = self.game.state
+                m = a.char
+                old = m.equip.get(slot)
+                if item is None:
+                    if old and slot != "weapon":
+                        st.add_item(old)
+                        m.equip[slot] = None
+                        m.clamp()
+                elif isinstance(item, str) and item in db.ITEMS:
+                    it = db.ITEMS[item]
+                    if it["type"] == slot and m.can_equip(item) and st.has(item):
+                        st.remove_item(item)
+                        if old:
+                            st.add_item(old)
+                        m.equip[slot] = item
+                        m.clamp()
+                self.send_inv(cid)
+            elif t == "dlg_next" and cid in self.net_clients:
+                rr = self.remote_runners.get(cid)
+                if rr:
+                    rr.on_dlg_next(msg.get("id"))
+                    if rr.done:
+                        self.remote_runners.pop(cid, None)
+            elif t == "choice_pick" and cid in self.net_clients:
+                rr = self.remote_runners.get(cid)
+                if rr:
+                    rr.on_choice_pick(msg.get("id"), msg.get("index"))
+                    if rr.done:
+                        self.remote_runners.pop(cid, None)
             elif t == "_closed" and cid in self.net_clients:
+                self.remote_runners.pop(cid, None)
                 info = self.net_clients.pop(cid)
                 self.sent_ver.pop(cid, None)
+                if self.mode == "campaign" and info.get("guest_char") is not None:
+                    self.game.state.guests[info["name"]] = info["guest_char"].to_dict()
                 a = self.sim.player(info["pid"])
                 if a:
                     if info.get("guest_char") is not None:
@@ -640,6 +1183,8 @@ class PlayScene(Scene):
                 msg["flags"] = sorted(st.flags)
                 msg["opened"] = sorted(st.opened)
                 msg["inv"] = {k: v for k, v in st.inventory.items() if db.ITEMS[k]["type"] == "rune" or k.startswith("shard_")}
+                msg["party_ids"] = [m.id for m in st.party]
+                msg["quests"] = dict(st.quests)
                 self.sent_ver[cid] = self.flags_ver
             self.net.send(cid, msg)
 

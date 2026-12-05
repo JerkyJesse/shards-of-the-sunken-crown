@@ -50,6 +50,9 @@ class MenuScene(Scene):
             self.sub = BestiaryPanel(self)
         elif i == 6:
             from .saveload import SaveLoadScene
+            if self.play:
+                self.play.sync_state_pos()
+                self.play.store_guests()
             self.game.push(SaveLoadScene(self.game, "save"))
         elif i == 7:
             self.sub = OptionsPanel(self)
@@ -65,6 +68,8 @@ class MenuScene(Scene):
             self.quit_choice = None
             if qc.result == 0:
                 from .title import TitleScene
+                if self.play:
+                    self.play.end_net("The host ended the game.")
                 self.game.fade_to(lambda: self.game.reset(TitleScene(self.game)))
 
     def draw(self, surf):

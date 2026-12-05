@@ -4,7 +4,7 @@ A classic-style 2D action RPG written from scratch in **Python + pygame**. Every
 
 > The sea has turned black. Three hundred years ago the Drowned King's crown was shattered into five shards to stop him drowning the world. Now his power is waking. Kael, a fisherman's son from Brinehollow, must find the shards first.
 
-> **Branch `v2-realtime` (v2.0, unreleased).** v2 replaces the turn-based battles and the overworld of v1.x with real-time combat, linked regions, spellcraft and co-op/PvP over IP. The latest published release is still **v1.4.0** (turn-based).
+> **v2.0.0 (Real-Time).** v2 replaces the turn-based battles and the overworld of v1.x with real-time combat, linked regions, spellcraft and co-op/PvP over IP.
 
 | | |
 | --- | --- |
@@ -52,7 +52,7 @@ The exact versions are pinned in [`requirements.txt`](requirements.txt): the *ru
 | Menus: cancel / back | X, Esc, Backspace | |
 | Fullscreen | F11 | Toggles fullscreen (ignored by the headless test driver, which the test fakes). |
 
-Co-op and PvP clients use the same field keys (Shift, Q/E, M, C/Esc, the spell and attack keys).
+Co-op and PvP clients use the same field keys (Shift, Q/E, M, C/Esc for the client menu — Spellcraft/Leave in arena, plus Items/Equipment/Shop in co-op — and the spell and attack keys).
 
 ## Features
 
@@ -61,16 +61,18 @@ Co-op and PvP clients use the same field keys (Shift, Q/E, M, C/Esc, the spell a
 - **Spellcraft** — 8 elements × 5 shapes × 7 modifiers, with 12 named hybrids (Steam, Magma, Frost, Storm, Twilight, Plasma, ...). Each hero has 4 spell slots, and the Spellcraft screen shows the compiled spell's MP cost and cooldown as you build it. Runes come from chests, bosses and shops.
 - **Linked regions, no overworld** — Brinehollow, Thornwood, Saltmere, Emberdeep, the Grotto, Frostspire and the Sunken Keep connect directly, with story-gated roads; the region map (M) shows the regions.
 - **Story & side quests** — the main quest with five shards, side quests (*A Flower for Nell*, *The Lost Locket*, *Bandits on the Road*, *X Marks the Spot*), a quest log, a bestiary and an optional superboss.
-- **Co-op over IP** — host-authoritative over TCP; up to 3 friends join the campaign (`MAX_CLIENTS = 3`, `rpg/net.py:9`) and take over Lyra/Brom or play as guests.
+- **Co-op over IP** — host-authoritative over TCP; up to 3 friends join the campaign (`MAX_CLIENTS = 3`, `rpg/net.py:9`) and take over Lyra/Brom or play as saved guest characters, with client-side movement smoothing.
 - **PvP arena** — host, join, or practice against bots; first to 10 knockouts wins.
 - **Procedural chiptune soundtrack** and sound effects, synthesized with the Python standard library.
 
 ## Co-op and PvP over IP
 
-1. The host picks **Host Co-op** on the title screen (new story or a loaded save), or **PvP Arena → Host arena (others join)** / **Host arena + 1 bot**. Hosting opens **TCP port 7777** on all network interfaces (`net.Host(bind=net.LAN)`, `rpg/scenes/title.py:76`, `rpg/scenes/netplay.py:376`), so friends on the same LAN can connect to the host's LAN IP; the host's addresses are shown in the corner while hosting.
+1. The host picks **Host Co-op** on the title screen (new story or a loaded save), or **PvP Arena → Host arena (others join)** / **Host arena + 1 bot**. Hosting opens **TCP port 7777** on all network interfaces (`net.Host(bind=net.LAN)`, `rpg/scenes/title.py:76`, `rpg/scenes/netplay.py:927`), so friends on the same LAN can connect to the host's LAN IP; the host's addresses are shown in the corner while hosting.
 2. Friends pick **Join Game** (or **PvP Arena → Join an arena**) and type the host's IP (`ip` or `ip:port`; port 7777 by default).
 3. On a LAN, allow the game (or `python.exe` when running from source) through the Windows Firewall when prompted.
 4. Over the internet, the host must forward TCP 7777 on their router to their PC and share their public IP.
+
+Co-op clients can press **C / Esc** to open their menu (**Spellcraft**, **Items**, **Equipment**, **Shop**, **Leave Game**) to use consumables, swap their own equipment, or trade at nearby shops; talking to NPCs, chests and shopkeepers runs interactive client-side dialogue and choices; stepping on a region exit waits for the rest of the party to gather within range (or proceeds after 15 s); guest characters are saved by name in the host's save slot and restored when they rejoin; and client rendering smoothly interpolates actor movement between 20 Hz snapshots.
 
 The networking module itself is safe by default: `net.Host()` called with no arguments binds **127.0.0.1** only (`LOOPBACK` at `rpg/net.py:10`, the `bind=LOOPBACK` default at `rpg/net.py:139`); only the title-screen host paths above opt in to LAN. Up to 3 clients can join; extra connections are told the game is full. There is no encryption or authentication — only host games with people you trust.
 
@@ -126,8 +128,11 @@ The suite runs fully headless (SDL dummy drivers) and writes saves to a temporar
 | `tests/test_cold_input.py` | the first key after a cold start, and menu / HUD input, take effect within one frame |
 | `tests/test_fuzz.py` | seeded random-key fuzz of every scene plus a bot run, failing on exceptions and soft-locks |
 | `tests/test_readme.py` | the README's Controls table: every key is bound in `rpg/` and driven here; version pins, Tests and Build sections match the repo |
+| `tests/test_coop.py` | co-op client shops/items/equipment, client-driven dialogue and choices, guest save/load/rejoin, wait-for-party warps, and snapshot interpolation |
 
 `python tools/balance.py 10` prints each boss's bot clear rate and fight length in game seconds on seeds 0-9.
+`python tools/net_measure.py` measures co-op snapshot bytes and bandwidth over loopback and the local LAN IP.
+`python tools/mp_probe.py 10` measures solo L10 Kael spell-cast cadence over game-seconds 30-60 on seeds 0-9.
 `python tools/screenshots.py` regenerates the images in `docs/`.
 
 ## Build the executable

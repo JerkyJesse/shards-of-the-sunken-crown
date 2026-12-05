@@ -528,7 +528,7 @@ REF_NEEDLES = {
     "rpg/net.py:10": "LOOPBACK = ",
     "rpg/net.py:139": "bind=LOOPBACK",
     "rpg/scenes/title.py:76": "net.Host(bind=net.LAN)",
-    "rpg/scenes/netplay.py:376": "net.Host(bind=net.LAN)",
+    "rpg/scenes/netplay.py:927": "net.Host(bind=net.LAN)",
 }
 
 

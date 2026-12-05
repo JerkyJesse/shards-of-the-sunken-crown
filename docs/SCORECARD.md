@@ -183,3 +183,32 @@ Suite tails, pasted:
 186 passed in 106.72s (0:01:46)
 ```
 - Idle run 2 (`logs/w2_final_suite_2.log`): `(420 durations < 0.005s hidden.  Use -vv to show these durations.)` / `186 passed in 100.87s (0:01:40)`.
+
+## After Wave 4
+
+Measured on 2026-12-05 on branch `v2-realtime` (base `7415f9f` plus Wave 4 co-op, smoothing, probe, remediation, and v2.0.0 release prep edits), with `SDL_VIDEODRIVER=dummy`, `SDL_AUDIODRIVER=dummy`, Python 3.11.9, pygame 2.6.1, pytest 8.3.3, ruff 0.15.12.
+
+| item | result | command |
+|---|---|---|
+| whole suite | `229 passed in 111.00s (0:01:51)` (221 prior + 8 `tests/test_coop.py`) | `python -m pytest -q` |
+| ruff | `All checks passed!`, exit 0 | `python -m ruff check .` |
+| legacy runner | `all 16 tests passed`, exit 0 | `python tests/run_all.py` |
+| boss clear (seeds 0-9) | `50/50 (100%)` — thornmother 30.5/34.9, brack 27.8/30.0, wyrm 26.3/28.4, lich 25.5/32.9, king 27.9/30.7 game-s | `python tools/balance.py 10` |
+| saves isolation | SHA256 identical (`options.json` `FAEF22B8...DDDF`, `slot3.json` `D63AB7B5...A6B8`) | `Get-FileHash saves/* -Algorithm SHA256` |
+
+### MP regen probe (`python tools/mp_probe.py 10`, XP-locked L10, real seeded Thornwood spawns, exact 30.0s window `[30s, 60s)`)
+| hero & spell | MP cost | seeds | min (/5s) | mean (/5s) | note |
+|---|---:|---|---:|---:|---|
+| `kael_fire_bolt_4mp` | 4 | 0-9 | 1.17 | 1.30 | Warrior default bolt (`0.96 MP/s`) clears `>= 1.0/5s` |
+| `kael_seeking_bolt_6mp` | 6 | 0-9 | 0.67 | 0.78 | Crafted modded bolt on Warrior `< 1.0/5s`; MP regen left unchanged (bumping to `1.05+0.02*mp` regressed `test_fuzz` seeds 10-19 boss clear rate from `19/20` to `16/20`), so TODO 2c remains PARKED for human playtest |
+| `lyra_fire_nova_8mp` | 8 | 0-9 | 0.00 | 0.30 | Solo Mage in melee Nova range KO'd on several seeds; surviving seeds 0 & 8 hit `1.17/5s` (`1.70 MP/s`) |
+
+### Snapshot size and bandwidth (`python tools/net_measure.py`, live 60 FPS `DT=1/60`, 20 Hz, 10.0 game-s, `snaps=200`, zero warps)
+| map | address | clients | snaps | mean bytes | max bytes | per-client B/s | total host B/s |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `brinehollow` | `127.0.0.1` | 1 | 200 | 593.6 | 778 | 11,872.9 | 11,872.9 |
+| `brinehollow` | `192.168.86.137` | 1 | 200 | 593.7 | 779 | 11,873.4 | 11,873.4 |
+| `thornwood` | `127.0.0.1` | 1 | 200 | 1,473.0 | 1,748 | 29,459.4 | 29,459.4 |
+| `thornwood` | `192.168.86.137` | 1 | 200 | 1,477.0 | 1,752 | 29,539.4 | 29,539.4 |
+| `thornwood` | `127.0.0.1` | 3 | 200 | 1,581.5 | 2,237 | 31,630.2 | 94,369.5 |
+| `thornwood` | `192.168.86.137` | 3 | 200 | 1,581.5 | 2,237 | 31,630.2 | 94,369.5 |
