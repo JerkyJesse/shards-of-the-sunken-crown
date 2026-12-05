@@ -26,6 +26,10 @@ class View:
         self.shadow = pygame.Surface((12, 5), pygame.SRCALPHA)
         pygame.draw.ellipse(self.shadow, (0, 0, 0, 80), self.shadow.get_rect())
         self.prev = {}
+        self.warns = []
+        self.hurt_t = 0.0
+        self.my_hp = None
+        self.vignette = None
 
     # ------------------------------------------------------------ effects
     def add_events(self, evs, play_sound=True):
@@ -39,6 +43,15 @@ class View:
                 self.beams.append([e["x"], e["y"], e["x2"], e["y2"], tuple(e["c"]), 0.0])
             elif k == "slash":
                 self.slashes.append([e["x"], e["y"], e["fx"], e["fy"], 0.0])
+            elif k == "warn":
+                try:
+                    w = [int(e["x"]), int(e["y"]), int(e["x2"]), int(e["y2"]), 0.0,
+                         max(0.05, min(3.0, float(e.get("d", 0.4)))), max(4, min(40, int(e.get("w", 16))))]
+                    if abs(w[2] - w[0]) <= 400 and abs(w[3] - w[1]) <= 400:
+                        self.warns.append(w)
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    pass
+                self.warns = self.warns[-8:]
             elif k in ("spark", "burst"):
                 n = e.get("n", 6)
                 for _ in range(n):
@@ -66,6 +79,10 @@ class View:
         for s in self.slashes:
             s[4] += dt
         self.slashes = [s for s in self.slashes if s[4] < 0.15]
+        for w in self.warns:
+            w[4] += dt
+        self.warns = [w for w in self.warns if w[4] < w[5]]
+        self.hurt_t = max(0.0, self.hurt_t - dt)
         for p in self.parts:
             p[5] += dt
             p[0] += p[2] * dt
@@ -103,9 +120,18 @@ class View:
         mine = next((a for a in actors if a[13] == me), None)
         fx, fy = (mine[3], mine[4] - 8) if mine else (len(grid[0]) * 8, len(grid) * 8)
         cx, cy = self.camera(m, fx, fy)
+        if mine and not mine[9] & 2:
+            if self.my_hp is not None and mine[7] < self.my_hp:
+                self.hurt_t = 0.18
+            self.my_hp = mine[7]
+        else:
+            self.my_hp = None
         if shake > 0:
             cx += random.randint(-3, 3)
             cy += random.randint(-3, 3)
+        elif self.hurt_t > 0:
+            cx += random.randint(-2, 2)
+            cy += random.randint(-2, 2)
         surf.fill((0, 0, 0))
         frame = int(self.t * 4)
         x0, y0 = max(0, cx // T), max(0, cy // T)
@@ -121,6 +147,8 @@ class View:
             pygame.draw.circle(zs, (*z[3], a), (z[2], z[2]), z[2])
             pygame.draw.circle(zs, (*z[3], min(255, a + 90)), (z[2], z[2]), z[2], 1)
             surf.blit(zs, (z[0] - z[2] - cx, z[1] - z[2] - cy))
+        for w in self.warns:
+            self.draw_warn(surf, w, cx, cy)
         draws = []
         for e in statics:
             if e["id"] in hidden:
@@ -189,6 +217,8 @@ class View:
                     col = {"b": (255, 140, 40), "p": (190, 110, 255), "s": (150, 220, 255), "r": (120, 255, 140)}.get(
                         a[12][0], (255, 255, 120))
                     pygame.draw.circle(surf, col, (int(a[3] - cx), int(y) - 2), 2)
+                if a[1] == 1 and a[9] & 32:
+                    ui.text(surf, "!", (int(a[3] - cx), int(y) - 14), (255, 70, 60), 14, center=True, bold=True)
         for p in snap["proj"]:
             x, y, r, c, shape = p
             px, py = int(x - cx), int(y - cy)
@@ -220,6 +250,8 @@ class View:
             ui.text(surf, p[2], (p[0] - cx, p[1] - cy - rise), p[3], 13, center=True, bold=True)
         if m.get("bg") in ("cave", "ember", "keep") and mine:
             self.draw_light(surf, m.get("bg"), mine[3] - cx, mine[4] - 8 - cy)
+        if mine and not mine[9] & 2 and mine[7] < mine[8] * 0.3:
+            self.draw_low_hp(surf)
         if boss_bar:
             name, hp, mhp = boss_bar
             r = pygame.Rect(90, 6, S.VIEW_W - 180, 20)
@@ -240,6 +272,46 @@ class View:
             ui.text(surf, name, (r.centerx, r.y + 5), S.UI_HILITE, 16, center=True)
         return cx, cy
 
+    def draw_warn(self, surf, w, cx, cy):
+        """Ground telegraph for a boss charge: a translucent lane that fills up until the charge fires."""
+        x, y, x2, y2, t, d, width = w
+        k = min(1.0, t / d)
+        minx, miny = min(x, x2) - width, min(y, y2) - width
+        lw, lh = abs(x2 - x) + width * 2, abs(y2 - y) + width * 2
+        s = pygame.Surface((max(1, lw), max(1, lh)), pygame.SRCALPHA)
+        p0, p1 = (x - minx, y - miny), (x2 - minx, y2 - miny)
+        pulse = 0.5 + 0.5 * math.sin(self.t * 30)
+        pygame.draw.line(s, (255, 60, 60, 70 + int(30 * pulse)), p0, p1, width)
+        ux, uy = p1[0] - p0[0], p1[1] - p0[1]
+        ln = math.hypot(ux, uy) or 1.0
+        ox, oy = -uy / ln * width / 2, ux / ln * width / 2
+        for sgn in (1, -1):
+            pygame.draw.line(s, (255, 90, 80, 210), (p0[0] + ox * sgn, p0[1] + oy * sgn),
+                             (p1[0] + ox * sgn, p1[1] + oy * sgn), 1)
+        fill = (p0[0] + (p1[0] - p0[0]) * k, p0[1] + (p1[1] - p0[1]) * k)
+        pygame.draw.line(s, (255, 70, 60, 130 + int(100 * k)), p0, fill, max(2, width - 4))
+        surf.blit(s, (minx - cx, miny - cy))
+
+    def draw_prompt(self, surf, x, y, verb):
+        """Small 'Z <verb>' bubble above an interactable thing at screen position (x, y)."""
+        label = f"Z  {verb}"
+        w = ui.text_width(label, 10) + 10
+        bob = int(round(math.sin(self.t * 5) * 1.5))
+        r = pygame.Rect(int(x - w / 2), int(y - 20 + bob), w, 14)
+        r.clamp_ip(pygame.Rect(0, 0, S.VIEW_W, S.VIEW_H))
+        ui.window(surf, r, 220)
+        ui.text(surf, label, (r.centerx, r.y + 1), S.UI_HILITE, 10, center=True)
+
+    def draw_low_hp(self, surf):
+        if self.vignette is None:
+            v = pygame.Surface((S.VIEW_W, S.VIEW_H), pygame.SRCALPHA)
+            for i in range(14):
+                a = int(150 * (1 - i / 14) ** 2)
+                pygame.draw.rect(v, (200, 0, 0, a), (i, i, S.VIEW_W - 2 * i, S.VIEW_H - 2 * i), 1)
+            self.vignette = v
+        self.vignette.set_alpha(int(110 + 110 * (0.5 + 0.5 * math.sin(self.t * 6))))
+        surf.blit(self.vignette, (0, 0))
+
     def draw_hud(self, surf, snap, me, hud):
         party = snap["party"]
         r = pygame.Rect(4, S.VIEW_H - 14 - 12 * len(party), 132, 10 + 12 * len(party))
@@ -256,6 +328,7 @@ class View:
                 ui.bar(surf, (r.x + 101, y, 26, 4), mp / max(1, mmp), S.MP_COL)
         if not hud:
             return
+        my_mp = next((p[3] for p in party if p[6] == me), None)
         bx = S.VIEW_W - 4 - 4 * 66
         by = S.VIEW_H - 30
         for i, s in enumerate(hud["slots"]):
@@ -268,7 +341,8 @@ class View:
                 name, cost, cdf, col = s
                 short = name if ui.text_width(name, 9) <= 54 else name.split()[-2][:7] + " " + name.split()[-1]
                 ui.text(surf, short[:12], (rr.x + 4, rr.y + 12), tuple(col), 9)
-                ui.text(surf, str(cost), (rr.right - 4, rr.y + 2), S.MP_COL, 10, right=True)
+                ui.text(surf, str(cost), (rr.right - 4, rr.y + 2),
+                        S.BAD_COL if my_mp is not None and my_mp < cost else S.MP_COL, 10, right=True)
                 if cdf > 0:
                     sh = pygame.Surface((int(58 * cdf), 22), pygame.SRCALPHA)
                     sh.fill((0, 0, 0, 140))

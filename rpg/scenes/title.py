@@ -195,17 +195,41 @@ class GameOverScene(Scene):
         super().__init__(game)
         self.t = 0.0
         has_save = any(slot_summary(i) for i in range(1, S.SAVE_SLOTS + 1))
-        self.menu = ui.Menu([("Load Game", has_save), ("Title Screen", True)],
-                            (S.VIEW_W // 2 - 64, 190, 128, 50), row_h=18, cancel=False)
-        if not has_save:
+        cp = getattr(game, "checkpoint", None)
+        self.checkpoint = cp if isinstance(cp, dict) and "state" in cp else None
+        items = [("Load Game", has_save), ("Title Screen", True)]
+        if self.checkpoint:
+            items.insert(0, (f"Retry: {self.checkpoint['name']}"[:24], True))
+        w = 176 if self.checkpoint else 128
+        self.menu = ui.Menu(items, (S.VIEW_W // 2 - w // 2, 190, w, 14 + 18 * len(items)), row_h=18, cancel=False)
+        if not has_save and not self.checkpoint:
             self.menu.index = 1
 
+    def retry(self):
+        """Restart the region the party fell in, from the state it had on arrival, fully restored."""
+        from .play import PlayScene
+        try:
+            state = GameState.from_dict(self.checkpoint["state"])
+        except (KeyError, TypeError, ValueError):
+            self.game.audio.sfx("buzz")
+            return
+        state.restore_all()
+        self.game.audio.sfx("save")
+
+        def go():
+            self.game.state = state
+            self.game.reset(PlayScene(self.game))
+        self.game.fade_to(go)
+
     def handle_event(self, ev):
-        if self.t < 1.0:
+        if self.t < 1.0 or self.game.busy:
             return
         r = self.menu.handle(ev, self.game.audio)
         if r and r[0] == "select":
-            if r[1] == 0:
+            choice = r[1] - (1 if self.checkpoint else 0)
+            if choice < 0:
+                self.retry()
+            elif choice == 0:
                 from .shop import SaveLoadScene
                 self.game.push(SaveLoadScene(self.game, "load"))
             else:

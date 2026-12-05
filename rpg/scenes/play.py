@@ -1,4 +1,5 @@
 """Real-time play scene (single player, co-op host, PvP arena host) and the story script interpreter."""
+import copy
 import math
 import random
 
@@ -21,6 +22,8 @@ DIRV = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
 HOST_ONLY_OPS = frozenset(("battle", "warp", "save", "ending"))
 SELLABLE_TYPES = ("consumable", "weapon", "armor", "acc")
 EQUIP_SLOTS = ("weapon", "armor", "acc")
+PROMPT_VERBS = {"npc": "Talk", "chest": "Open", "save": "Rest", "sign": "Read", "door": "Enter",
+                "barrier": "Look", "pickup": "Take", "boss": "Face"}
 
 
 def _strict_int(v):
@@ -463,6 +466,12 @@ class PlayScene(Scene):
             d = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}.get(st.facing, (0, 1))
             lead.fx, lead.fy = d
             lead.dir = st.facing
+        if self.mode == "campaign":
+            self.store_checkpoint()
+
+    def store_checkpoint(self):
+        """Remember the state at region entry so a party wipe can retry from here."""
+        self.game.checkpoint = {"state": copy.deepcopy(self.game.state.to_dict()), "name": self.map["name"]}
 
     def group_warp(self, mid, x, y, facing="down"):
         self.game.audio.sfx("door")
@@ -1194,7 +1203,9 @@ class PlayScene(Scene):
             return
         snap = self.sim.snapshot()
         hud = self.sim.hud_for(0)
-        self.view.draw(surf, snap, 0, hud, self.sim.statics, self.game.state.opened, self.banner, self.shake)
+        cx, cy = self.view.draw(surf, snap, 0, hud, self.sim.statics, self.game.state.opened, self.banner,
+                                self.shake)
+        self.draw_interact_prompt(surf, cx, cy)
         if self.mode == "arena":
             self.draw_scores(surf, snap)
         if self.net:
@@ -1209,6 +1220,28 @@ class PlayScene(Scene):
             surf.blit(veil, (0, 0))
         if self.show_map:
             self.view.draw_minimap(surf, snap, 0, self.sim.statics)
+
+    def interact_target(self):
+        """The static the local hero would talk to / open with the attack key right now, or None."""
+        if self.mode != "campaign" or self.runner or self.game.scene is not self or self.show_map:
+            return None
+        h = self.local_hero()
+        if not h or not h.alive:
+            return None
+        ent = self.static_in_front(h)
+        if ent and ent["type"] in PROMPT_VERBS and ent.get("id") not in self._locked_sources():
+            if ent["type"] in ("chest", "save") or self.talk_script(ent):
+                return ent
+        return None
+
+    def draw_interact_prompt(self, surf, cx, cy):
+        ent = self.interact_target()
+        if not ent:
+            return
+        verb = PROMPT_VERBS[ent["type"]]
+        if ent["type"] == "chest" and ent["id"] in self.game.state.opened:
+            verb = "Empty"
+        self.view.draw_prompt(surf, ent["x"] * T + 8 - cx, ent["y"] * T - cy, verb)
 
     def draw_scores(self, surf, snap):
         heroes = sorted([a for a in snap["actors"] if a[1] == 0], key=lambda a: -a[14])
