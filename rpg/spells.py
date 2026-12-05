@@ -81,13 +81,26 @@ DEFAULT_SPELLS = {
 
 def compile_spell(d):
     """Turn a spell definition into concrete numbers. Returns None for an invalid definition."""
-    if not d or not d.get("els") or d.get("shape") not in SHAPES:
+    if not isinstance(d, dict):
         return None
-    els = [e for e in d["els"] if e in ELEMENTS][:2]
+    shape = d.get("shape")
+    if not isinstance(shape, str) or shape not in SHAPES:
+        return None
+    raw_els = d.get("els")
+    if not isinstance(raw_els, (list, tuple)) or not raw_els:
+        return None
+    if not all(isinstance(e, str) for e in raw_els):
+        return None
+    raw_mods = d.get("mods", [])
+    if not isinstance(raw_mods, (list, tuple)):
+        return None
+    if not all(isinstance(m, str) for m in raw_mods):
+        return None
+    els = [e for e in raw_els if e in ELEMENTS][:2]
     if not els:
         return None
-    mods = [m for m in d.get("mods", []) if m in MODS][:2]
-    sh = dict(SHAPES[d["shape"]])
+    mods = [m for m in raw_mods if m in MODS][:2]
+    sh = dict(SHAPES[shape])
     effects = {}
     power = sh["power"]
     speed_mult = 1.0

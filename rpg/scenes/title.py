@@ -137,6 +137,7 @@ class PrologueScene(Scene):
         self.t = 0.0
         self.idx = 0
         self.line_t = 0.0
+        self.started = False
 
     def enter(self):
         self.game.audio.music("ending")
@@ -159,7 +160,6 @@ class PrologueScene(Scene):
     def start(self):
         if getattr(self, "started", False):
             return
-        self.started = True
         from .play import PlayScene
 
         def go():
@@ -167,7 +167,8 @@ class PrologueScene(Scene):
             self.game.state.map_id = "home"
             self.game.state.pos = (2, 3)
             self.game.reset(PlayScene(self.game, host=self.host))
-        self.game.fade_to(go, 1.5)
+        if self.game.fade_to(go, 1.5):
+            self.started = True
 
     def update(self, dt):
         self.t += dt

@@ -142,12 +142,13 @@ class Game:
         return None
 
     def fade_to(self, callback, speed=4.0):
-        """Fade out, run callback, fade back in."""
-        if self.fade_dir:
-            return
+        """Fade out, run callback, fade back in; returns True if scheduled, False if already fading out."""
+        if self.fade_dir == 1:
+            return False
         self.fade_dir = 1
         self.fade_speed = speed
         self.fade_cb = callback
+        return True
 
     @property
     def busy(self):

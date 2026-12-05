@@ -1,4 +1,6 @@
 """Hostile-peer guards for rpg.net. All hosts use ephemeral ports (port 0)."""
+import json
+import math
 import socket
 import threading
 import time
@@ -402,3 +404,278 @@ def test_client_drops_host_line_over_client_cap(host):
         assert not any(m.get("t") == "snap" for m in got)
     finally:
         c.close()
+
+
+def _boot_hosted_play():
+    """Boot a live PlayScene host bound to an ephemeral loopback port."""
+    from helpers import game
+    from rpg.scenes.play import PlayScene
+    from rpg.state import Character, GameState
+
+    g = game()
+    st = GameState()
+    st.party = [Character("kael", 5)]
+    st.map_id, st.pos = "brinehollow", (15, 10)
+    g.state = st
+    h = net.Host(port=0)
+    scene = PlayScene(g, mode="campaign", host=h)
+    g.reset(scene)
+    return g, scene, h
+
+
+def _step_until(g, pred, timeout=3.0):
+    """Pump live PlayScene Game.step() until pred() holds or timeout expires."""
+    end = time.time() + timeout
+    while time.time() < end:
+        g.step(1 / 30, [])
+        if pred():
+            return True
+        time.sleep(0.01)
+    return pred()
+
+
+def _send_line(sock, payload):
+    raw = (
+        payload
+        if isinstance(payload, bytes)
+        else (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
+    )
+    sock.sendall(raw)
+
+
+def _recv_json_lines(sock, timeout=0.3):
+    """Read buffered newline-delimited JSON messages from a raw socket."""
+    sock.settimeout(timeout)
+    buf = b""
+    out = []
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            chunk = sock.recv(65536)
+        except socket.timeout:
+            break
+        except OSError:
+            break
+        if not chunk:
+            break
+        buf += chunk
+        while b"\n" in buf:
+            line, buf = buf.split(b"\n", 1)
+            if line.strip():
+                out.append(json.loads(line.decode("utf-8")))
+        sock.settimeout(0.05)
+    return out
+
+
+def test_inp_merge_rejects_malformed_and_non_finite_values():
+    """Inp.merge must clamp finite axes, reject NaN/Inf/overflow/bad types, and keep valid slots."""
+    from rpg.action import Inp
+
+    inp = Inp()
+    inp.sel = 2
+    for bad_root in (None, "not_a_dict", [1, 2], 42):
+        inp.merge(bad_root)
+    assert inp.mx == 0.0 and inp.my == 0.0 and inp.sel == 2 and inp.cast is None
+
+    for bad_axis in (
+        "not_a_float",
+        None,
+        [1],
+        {"a": 1},
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+        "NaN",
+        "Infinity",
+        "-Infinity",
+        10**400,
+        True,
+    ):
+        inp.mx = 0.5
+        inp.my = -0.5
+        inp.merge({"mx": bad_axis, "my": bad_axis})
+        assert inp.mx == 0.0 and inp.my == 0.0, bad_axis
+        assert math.isfinite(inp.mx) and math.isfinite(inp.my)
+        assert inp.sel == 2 and inp.cast is None
+
+    for bad_slot in (
+        "bad",
+        None,
+        [1],
+        {"a": 1},
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+        "NaN",
+        "Infinity",
+        True,
+    ):
+        inp.merge({"sel": bad_slot, "cast": bad_slot})
+        assert inp.sel == 2 and inp.cast is None, bad_slot
+
+    inp.merge({"mx": 0.5, "my": -2.5, "cast": 5, "sel": 7, "atk": True, "dash": True})
+    assert inp.mx == 0.5 and inp.my == -1.0
+    assert inp.cast == 1 and inp.sel == 3
+    assert inp.atk is True and inp.dash is True
+
+
+def test_compile_spell_rejects_malformed_definitions():
+    """SP.compile_spell must return None on non-dict or malformed els/mods/shape."""
+    from rpg import spells as SP
+
+    bad_defs = [
+        None,
+        "not_a_dict",
+        123,
+        ["fire"],
+        {"els": 123, "shape": "bolt"},
+        {"els": "fire", "shape": "bolt"},
+        {"els": [["bad"]], "shape": "bolt"},
+        {"els": ["fire", ["bad"]], "shape": "bolt"},
+        {"els": ["fire"], "shape": ["bolt"]},
+        {"els": ["fire"], "shape": 123},
+        {"els": ["fire"], "shape": "bolt", "mods": 123},
+        {"els": ["fire"], "shape": "bolt", "mods": "quick"},
+        {"els": ["fire"], "shape": "bolt", "mods": [["bad"]]},
+        {"els": ["fire"], "shape": "bolt", "mods": None},
+    ]
+    for bad in bad_defs:
+        assert SP.compile_spell(bad) is None, bad
+
+    good = SP.compile_spell({"els": ["fire"], "shape": "bolt"})
+    assert good is not None and good["name"] == "Fire Bolt"
+
+
+def test_play_host_survives_malformed_input_after_hello(thread_errors):
+    """Malformed input field types and NaN/Inf after hello must never crash PlayScene.step."""
+    from rpg import settings as S
+
+    g, scene, h = _boot_hosted_play()
+    s = _raw(h)
+    good = None
+    try:
+        _send_line(s, {"t": "hello", "version": S.VERSION, "name": "BadInput", "cls": "mage"})
+        assert _step_until(g, lambda: len(scene.net_clients) == 1)
+        cid = next(iter(scene.net_clients))
+        pid = scene.net_clients[cid]["pid"]
+        actor = scene.sim.player(pid)
+        assert actor is not None
+        x0, y0 = actor.x, actor.y
+
+        _send_line(s, b'{"t":"input","mx":"not_a_float","my":"bad","sel":1}\n')
+        assert _step_until(g, lambda: actor.sel == 1)
+        _send_line(s, b'{"t":"input","mx":NaN,"my":Infinity,"cast":NaN,"sel":2}\n')
+        assert _step_until(g, lambda: actor.sel == 2)
+        _send_line(s, b'{"t":"input","mx":-Infinity,"my":[1],"cast":"bad","sel":Infinity}\n')
+        _send_line(s, b'{"t":"input","mx":{"a":1},"my":null,"cast":{"b":2},"sel":null}\n')
+        _send_line(s, b'{"t":"input","mx":' + b"9" * 400 + b',"my":0,"sel":3}\n')
+        assert _step_until(g, lambda: actor.sel == 3)
+
+        assert math.isfinite(actor.x) and math.isfinite(actor.y)
+        assert math.isfinite(actor.fx) and math.isfinite(actor.fy)
+        assert (actor.x, actor.y) == (x0, y0)
+
+        good = net.connect(LOCAL, _port(h))
+        good.send({"t": "hello", "version": S.VERSION, "name": "GoodPeer", "cls": "cleric"})
+        assert _step_until(g, lambda: len(scene.net_clients) == 2)
+        got = _recv_until(good, lambda msgs: any(m.get("t") == "welcome" for m in msgs))
+        assert any(m.get("t") == "welcome" for m in got)
+    finally:
+        if good is not None:
+            good.close()
+        s.close()
+        scene.end_net("test done")
+
+
+def test_play_host_survives_malformed_spells_after_hello(thread_errors):
+    """Malformed spells payloads after hello must never crash PlayScene.poll_net or Sim.cast."""
+    from rpg import settings as S
+    from rpg import spells as SP
+
+    g, scene, h = _boot_hosted_play()
+    s = _raw(h)
+    try:
+        _send_line(s, {"t": "hello", "version": S.VERSION, "name": "BadSpell", "cls": "mage"})
+        assert _step_until(g, lambda: len(scene.net_clients) == 1)
+        cid = next(iter(scene.net_clients))
+        actor = scene.sim.player(scene.net_clients[cid]["pid"])
+        assert actor is not None
+
+        _send_line(
+            s,
+            {
+                "t": "spells",
+                "spells": [
+                    "not_a_dict",
+                    {"els": 123, "shape": "bolt"},
+                    {"els": [["bad"]], "shape": "bolt"},
+                ],
+            },
+        )
+        _send_line(
+            s,
+            {
+                "t": "spells",
+                "spells": [
+                    {"els": ["fire"], "shape": ["bolt"]},
+                    {"els": ["fire"], "shape": "bolt", "mods": 123},
+                    {"els": ["fire"], "shape": "bolt", "mods": [["bad"]]},
+                ],
+            },
+        )
+        _send_line(s, {"t": "spells", "spells": "not_a_list"})
+        _send_line(s, {"t": "spells", "spells": []})
+        _send_line(s, {"t": "input", "cast": 3, "sel": 3})
+        assert _step_until(g, lambda: actor.sel == 3)
+        assert len(actor.char.spells) == 4
+        assert len(actor.compiled) == 4
+        assert all(sp is None for sp in actor.compiled)
+
+        valid = SP.make(["fire", "ice"], "bolt", ["quick"])
+        _send_line(s, {"t": "spells", "spells": [valid, None, None, None]})
+        assert _step_until(
+            g,
+            lambda: actor.compiled[0] is not None and actor.compiled[0]["name"] == "Swift Shatter Bolt",
+        )
+        assert len(actor.char.spells) == 4
+    finally:
+        s.close()
+        scene.end_net("test done")
+
+
+def test_play_host_guards_duplicate_and_malformed_hello(thread_errors):
+    """Malformed initial hello and repeated hello on an existing cid must not crash or spawn duplicates."""
+    from rpg import settings as S
+
+    g, scene, h = _boot_hosted_play()
+    s1 = _raw(h)
+    s2 = _raw(h)
+    try:
+        _send_line(s1, {"t": "hello", "version": S.VERSION, "cls": ["unhashable"], "name": ["bad_name"]})
+        assert _step_until(g, lambda: len(scene.net_clients) == 1)
+        cid1 = next(iter(scene.net_clients))
+        assert scene.net_clients[cid1]["name"] == f"Player{cid1}"
+        assert len(scene.sim.heroes()) == 2
+
+        _send_line(s2, {"t": "hello", "version": S.VERSION, "cls": "warrior", "name": "Second"})
+        assert _step_until(g, lambda: len(scene.net_clients) == 2)
+        heroes_after_second = len(scene.sim.heroes())
+        assert heroes_after_second == 3
+
+        _send_line(s1, {"t": "hello", "version": S.VERSION, "cls": ["unhashable"], "name": "DupeBad"})
+        _send_line(s1, {"t": "hello", "version": S.VERSION, "cls": "cleric", "name": "DupeGood"})
+        _send_line(s1, {"t": "hello", "version": "0.0.0", "cls": "mage", "name": "DupeVer"})
+        _send_line(s1, {"t": "input", "sel": 2})
+        actor1 = scene.sim.player(scene.net_clients[cid1]["pid"])
+        assert _step_until(g, lambda: actor1.sel == 2)
+
+        assert len(scene.sim.heroes()) == heroes_after_second
+        assert len(scene.net_clients) == 2
+        assert scene.net_clients[cid1]["name"] == f"Player{cid1}"
+        msgs1 = _recv_json_lines(s1)
+        assert sum(1 for m in msgs1 if m.get("t") == "welcome") == 1
+        assert not any(m.get("t") == "end" for m in msgs1)
+    finally:
+        s1.close()
+        s2.close()
+        scene.end_net("test done")

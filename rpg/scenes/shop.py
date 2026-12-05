@@ -200,15 +200,20 @@ class SaveLoadScene(Scene):
         ui.window(surf, top)
         ui.text(surf, self.msg, (top.centerx, top.y + 7), S.UI_HILITE, 14, center=True)
         ui.window(surf, self.menu.rect)
-        from ..world_data import get_map
+        from .. import world_data
         for i in range(3):
             y = self.menu.rect.y + 8 + i * 60
             info = statemod.slot_summary(i + 1)
             x = self.menu.rect.x + 24
             ui.text(surf, f"File {i + 1}", (x, y), S.UI_HILITE, 15)
             if info:
+                mid = info["map_id"]
+                if isinstance(mid, str) and mid in world_data.BUILDERS:
+                    mname = world_data.get_map(mid)["name"]
+                else:
+                    mname = str(mid)
                 ui.text(surf, f"Kael  Lv {info['level']}", (x + 70, y), S.UI_TEXT, 14)
-                ui.text(surf, get_map(info["map_id"])["name"], (x + 70, y + 18), S.UI_TEXT, 13)
+                ui.text(surf, mname, (x + 70, y + 18), S.UI_TEXT, 13)
                 ui.text(surf, f"Time {statemod.fmt_time(info['time'])}", (self.menu.rect.right - 16, y), S.UI_TEXT,
                         13, right=True)
                 ui.text(surf, f"Shards {info['shards']}/5   {info['saved_at']}", (self.menu.rect.right - 16, y + 18),

@@ -35,6 +35,20 @@ V1_SAVE = {
     "opened": ["home_chest"], "battles_won": 4, "bestiary": [], "saved_at": "2024-01-01 12:00",
 }
 
+V1_OVERWORLD_SAVE = {
+    "version": "1.4.0",
+    "party": [
+        {"id": "kael", "level": 6, "xp": 620, "hp": 116, "mp": 15,
+         "equip": {"weapon": "bronze_sword", "armor": "leather_vest", "acc": None}, "status": []},
+        {"id": "lyra", "level": 6, "xp": 620, "hp": 68, "mp": 38,
+         "equip": {"weapon": "oak_staff", "armor": "cloth_robe", "acc": None}, "status": []},
+    ],
+    "inventory": {"potion": 2, "fire_bomb": 2, "smoke_bomb": 1, "old_map": 1},
+    "gold": 480, "flags": ["met_elder"], "counters": {"steps_taken": 19}, "quests": {"main": 1},
+    "map_id": "overworld", "pos": [12, 35], "facing": "down", "play_time": 412.5, "steps": 144,
+    "opened": ["home_chest"], "battles_won": 9, "bestiary": [], "saved_at": "2024-05-01 18:30",
+}
+
 
 def _sha(path):
     with open(path, "rb") as f:
@@ -464,3 +478,132 @@ def test_v1_save_loads_end_to_end_through_scene(scene_env):
     assert g.state.gold == 321 and [m.id for m in g.state.party] == ["kael", "lyra"]
     assert _bytes(path + ".v1.bak") == original
     assert json.loads(_bytes(path))["save_version"] == 2
+
+
+def test_v1_overworld_save_renders_and_migrates_to_walkable_v2_tile(scene_env):
+    """A real v1.4.0 overworld save renders in SaveLoadScene, migrates to walkable v2 spawn, and steps in PlayScene."""
+    from helpers import FORCED, step
+    from rpg import mapgrid, world_data
+    from rpg.scenes.play import PlayScene
+    g, _sfx = scene_env
+    path = _write_v1(2, V1_OVERWORLD_SAVE)
+    original = _bytes(path)
+
+    info = slot_summary(2)
+    assert info is not None and info["level"] == 6
+    assert info["map_id"] in world_data.BUILDERS
+    assert _bytes(path) == original and not os.path.exists(path + ".v1.bak")
+
+    sc = _open_scene(g, "load")
+    sc.draw(g.screen)
+    assert _bytes(path) == original and not os.path.exists(path + ".v1.bak")
+
+    st = load_game(2)
+    bak = path + ".v1.bak"
+    assert os.path.exists(bak) and _bytes(bak) == original
+    assert st.map_id == "brinehollow" and st.map_id in world_data.BUILDERS
+    assert st.pos == (15, 10)
+    grid = world_data.get_map(st.map_id)["grid"]
+    assert grid[st.pos[1]][st.pos[0]] not in mapgrid.SOLID
+    assert st.count("fire_bomb") == 2 and st.count("smoke_bomb") == 1
+    assert st.count("rune_fire") == 1 and st.count("form_bolt") == 1
+    migrated = json.loads(_bytes(path))
+    assert migrated["save_version"] == 2
+    assert migrated["map_id"] == "brinehollow" and migrated["pos"] == [15, 10]
+
+    g.state = st
+    play = PlayScene(g)
+    g.reset(play)
+    lead = play.local_hero()
+    assert lead is not None and not play.sim.blocked(lead.x, lead.y, 5)
+    start_xy = (lead.x, lead.y)
+    try:
+        FORCED["dir"] = (1, 0)
+        step(g, 15)
+        FORCED["dir"] = (0, 1)
+        step(g, 15)
+    finally:
+        FORCED["dir"] = None
+    assert g.scene is play
+    assert (lead.x, lead.y) != start_xy
+
+
+def test_v1_overworld_loads_end_to_end_through_scene(scene_env):
+    """Selecting a pre-migration v1.4.0 overworld slot in SaveLoadScene renders and transitions cleanly to PlayScene."""
+    from helpers import step
+    from rpg.scenes.play import PlayScene
+    g, _sfx = scene_env
+    path = _write_v1(1, V1_OVERWORLD_SAVE)
+    original = _bytes(path)
+    sc = _open_scene(g, "load")
+    sc.draw(g.screen)
+    _choose(g, 1)
+    assert sc.result == 1
+    step(g, 60)
+    assert isinstance(g.scene, PlayScene)
+    assert g.state.map_id == "brinehollow" and g.state.pos == (15, 10)
+    assert _bytes(path + ".v1.bak") == original
+    migrated = json.loads(_bytes(path))
+    assert migrated["save_version"] == 2 and migrated["map_id"] == "brinehollow"
+
+
+@pytest.mark.parametrize("bad_map", ["overworld", "bogus_map", "", 123, None, ["overworld"]])
+def test_v2_unknown_map_id_fails_closed(bad_map):
+    """Corrupt v2 saves with unknown or non-string map_id raise CorruptSaveError and fail closed in slot_summary."""
+    d = _make_state().to_dict()
+    assert d["save_version"] == 2
+    d["map_id"] = bad_map
+    path = slot_path(1)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=1)
+    before = _bytes(path)
+    assert slot_summary(1) is None
+    with pytest.raises(CorruptSaveError) as ei:
+        load_game(1)
+    assert path in str(ei.value)
+    assert _bytes(path) == before and not os.path.exists(path + ".v1.bak")
+
+
+@pytest.mark.parametrize("bad_pos", [
+    "bad", None, [14], [14, 13, 0], ["14", 13], [True, 13], [-1, 13], [999, 13], [14, 999],
+])
+def test_v2_malformed_pos_fails_closed(bad_pos):
+    """Corrupt v2 saves with malformed or out-of-bounds pos raise CorruptSaveError and return None in slot_summary."""
+    d = _make_state().to_dict()
+    d["pos"] = bad_pos
+    path = slot_path(1)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=1)
+    before = _bytes(path)
+    assert slot_summary(1) is None
+    with pytest.raises(CorruptSaveError) as ei:
+        load_game(1)
+    assert path in str(ei.value)
+    assert _bytes(path) == before
+
+
+@pytest.mark.parametrize("patch", [
+    {"map_id": "bogus_map"},
+    {"map_id": "overworld", "pos": "bad"},
+    {"map_id": "overworld", "pos": [12]},
+])
+def test_v1_unknown_map_id_or_malformed_pos_fails_closed(patch):
+    """Corrupt v1 saves with unknown map_id or malformed pos fail closed without rewriting or backing up."""
+    d = copy.deepcopy(V1_SAVE)
+    d.update(patch)
+    path = _write_v1(1, d)
+    before = _bytes(path)
+    assert slot_summary(1) is None
+    with pytest.raises(CorruptSaveError) as ei:
+        load_game(1)
+    assert path in str(ei.value)
+    assert _bytes(path) == before and not os.path.exists(path + ".v1.bak")
+
+
+def test_scene_draw_guards_unknown_map_id(scene_env, monkeypatch):
+    """SaveLoadScene.draw never raises KeyError even if slot_summary returns an unmapped map_id."""
+    g, _sfx = scene_env
+    fake = {"level": 6, "map_id": "overworld", "time": 412.5, "saved_at": "2024-05-01 18:30", "shards": 0}
+    monkeypatch.setattr(statemod, "slot_summary", lambda slot: fake if slot == 1 else None)
+    sc = _open_scene(g, "load")
+    sc.draw(g.screen)

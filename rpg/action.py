@@ -43,16 +43,47 @@ class Inp:
         return {"mx": self.mx, "my": self.my, "atk": self.atk, "cast": self.cast, "dash": self.dash,
                 "pot": self.pot, "eth": self.eth, "sel": self.sel}
 
+    @staticmethod
+    def _axis(v):
+        if isinstance(v, bool):
+            return 0.0
+        try:
+            f = float(v)
+        except (TypeError, ValueError, OverflowError):
+            return 0.0
+        if not math.isfinite(f):
+            return 0.0
+        return max(-1.0, min(1.0, f))
+
+    @staticmethod
+    def _slot(v):
+        if isinstance(v, bool):
+            return None
+        if isinstance(v, float) and not math.isfinite(v):
+            return None
+        try:
+            return int(v) % 4
+        except (TypeError, ValueError, OverflowError):
+            return None
+
     def merge(self, d):
-        self.mx = max(-1.0, min(1.0, float(d.get("mx", 0))))
-        self.my = max(-1.0, min(1.0, float(d.get("my", 0))))
+        """Merge an untrusted input mapping while rejecting non-finite and malformed fields."""
+        if not isinstance(d, dict):
+            return
+        self.mx = self._axis(d.get("mx", 0))
+        self.my = self._axis(d.get("my", 0))
         self.atk = self.atk or bool(d.get("atk"))
         self.dash = self.dash or bool(d.get("dash"))
         self.pot = self.pot or bool(d.get("pot"))
         self.eth = self.eth or bool(d.get("eth"))
-        if d.get("cast") is not None:
-            self.cast = int(d["cast"]) % 4
-        self.sel = int(d.get("sel", self.sel)) % 4
+        if "cast" in d and d["cast"] is not None:
+            cast = self._slot(d["cast"])
+            if cast is not None:
+                self.cast = cast
+        if "sel" in d:
+            sel = self._slot(d["sel"])
+            if sel is not None:
+                self.sel = sel
 
     def clear_edges(self):
         self.atk = self.dash = self.pot = self.eth = False

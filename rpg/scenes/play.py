@@ -530,18 +530,28 @@ class PlayScene(Scene):
         self.net_clients[cid]["guest"] = False
 
     def poll_net(self):
+        """Process incoming peer messages while guarding malformed or duplicate protocol frames."""
         if not self.net:
             return
         for cid, msg in self.net.poll():
+            if not isinstance(msg, dict):
+                continue
             t = msg.get("t")
+            if not isinstance(t, str):
+                continue
             if t == "hello":
+                if cid in self.net_clients:
+                    continue
                 if msg.get("version") != S.VERSION:
                     self.net.send(cid, {"t": "end", "reason": f"Version mismatch (host {S.VERSION})"})
                     continue
                 pid = cid
-                info = {"pid": pid, "name": str(msg.get("name", f"Player{cid}"))[:12], "guest": False}
+                raw_name = msg.get("name")
+                name = raw_name.strip()[:12] if isinstance(raw_name, str) and raw_name.strip() else f"Player{cid}"
+                info = {"pid": pid, "name": name, "guest": False}
                 self.net_clients[cid] = info
-                want = msg.get("cls", "mage")
+                raw_cls = msg.get("cls")
+                want = raw_cls if isinstance(raw_cls, str) and raw_cls in ("warrior", "mage", "cleric") else "mage"
                 actor = None
                 if self.mode == "campaign":
                     for h in self.sim.heroes():
@@ -585,11 +595,19 @@ class PlayScene(Scene):
                     self.sim.inputs[pid].merge(msg)
             elif t == "spells" and cid in self.net_clients:
                 a = self.sim.player(self.net_clients[cid]["pid"])
-                if a and isinstance(msg.get("spells"), list):
-                    a.char.spells = [s if (s is None or SP.compile_spell(s)) else None for s in msg["spells"][:4]]
+                raw_spells = msg.get("spells")
+                if a and isinstance(raw_spells, list):
+                    slots = []
+                    for s in raw_spells[:4]:
+                        c = SP.compile_spell(s)
+                        slots.append(SP.make(c["els"], c["shape"], c["mods"]) if c else None)
+                    while len(slots) < 4:
+                        slots.append(None)
+                    a.char.spells = slots
                     a.refresh_spells()
             elif t == "_closed" and cid in self.net_clients:
                 info = self.net_clients.pop(cid)
+                self.sent_ver.pop(cid, None)
                 a = self.sim.player(info["pid"])
                 if a:
                     if info.get("guest_char") is not None:

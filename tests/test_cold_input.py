@@ -371,6 +371,107 @@ def test_input_during_fade_out_is_still_swallowed(fresh):
     assert fresh.scene.menu.index == idx
 
 
+def test_fade_to_reverses_fade_in_and_blocks_fade_out(fresh):
+    """fade_to returns False during fade-out (dir==1) and reverses smoothly during fade-in (dir==-1)."""
+    called = []
+
+    def cb1():
+        called.append("cb1")
+
+    def cb2():
+        called.append("cb2")
+
+    assert fresh.fade_to(cb1, speed=2.0) is True
+    assert fresh.fade_dir == 1 and fresh.fade_cb is cb1
+    assert fresh.fade_to(cb2, speed=5.0) is False
+    assert fresh.fade_dir == 1 and fresh.fade_cb is cb1 and fresh.fade_speed == 2.0
+    for _ in range(120):
+        idle(fresh, 1)
+        if called == ["cb1"] and fresh.fade_dir == -1:
+            break
+    assert called == ["cb1"] and fresh.fade_dir == -1
+    idle(fresh, 10)
+    assert fresh.fade_dir == -1 and 0.0 < fresh.fade < 1.0
+    mid = fresh.fade
+    assert fresh.fade_to(cb2, speed=3.0) is True
+    assert fresh.fade_dir == 1 and fresh.fade == mid and fresh.fade_cb is cb2 and fresh.fade_speed == 3.0
+    idle(fresh, 1)
+    assert fresh.fade > mid
+    for _ in range(120):
+        if called == ["cb1", "cb2"]:
+            break
+        idle(fresh, 1)
+    assert called == ["cb1", "cb2"]
+
+
+@pytest.mark.parametrize("skip_key", [pygame.K_x, pygame.K_ESCAPE, pygame.K_BACKSPACE])
+@pytest.mark.parametrize("delay_frames", [0, 5])
+def test_prologue_skip_during_fade_in_reaches_play(fresh, skip_key, delay_frames):
+    """Pressing Skip on PrologueScene while fade_dir == -1 must transition cleanly to PlayScene."""
+    from rpg.scenes.title import TitleScene, PrologueScene
+    from rpg.scenes.play import PlayScene
+    fresh.push(TitleScene(fresh))
+    idle(fresh, 2)
+    frame(fresh, pygame.K_z)
+    for _ in range(120):
+        if isinstance(fresh.scene, PrologueScene) and fresh.fade_dir == -1:
+            break
+        idle(fresh, 1)
+    assert isinstance(fresh.scene, PrologueScene) and fresh.fade_dir == -1
+    if delay_frames:
+        idle(fresh, delay_frames)
+        assert fresh.fade_dir == -1 and 0.0 < fresh.fade < 1.0
+    fade_before = fresh.fade
+    frame(fresh, skip_key)
+    if delay_frames:
+        assert fresh.fade_dir == 1 and fresh.fade > fade_before
+        assert fresh.scene.started is True
+    for _ in range(180):
+        if isinstance(fresh.scene, PlayScene):
+            break
+        idle(fresh, 1)
+    assert isinstance(fresh.scene, PlayScene), "PrologueScene soft-locked after skip during fade-in"
+
+
+def test_prologue_start_does_not_latch_when_fade_out_active(fresh):
+    """PrologueScene.start must not latch started=True when fade_to declines during an active fade-out."""
+    from rpg.scenes.title import PrologueScene
+    from rpg.scenes.play import PlayScene
+    fresh.reset(PrologueScene(fresh))
+    assert fresh.fade_to(lambda: None, speed=2.0) is True
+    assert fresh.fade_dir == 1
+    fresh.scene.start()
+    assert not getattr(fresh.scene, "started", False)
+    for _ in range(120):
+        if fresh.fade_dir == -1:
+            break
+        idle(fresh, 1)
+    assert fresh.fade_dir == -1
+    frame(fresh, pygame.K_x)
+    for _ in range(180):
+        if isinstance(fresh.scene, PlayScene):
+            break
+        idle(fresh, 1)
+    assert isinstance(fresh.scene, PlayScene)
+
+
+def test_ending_confirm_during_fade_in_reaches_title(fresh):
+    """Confirming on EndingScene phase 2 while fade_dir == -1 reverses into fade-out to TitleScene."""
+    from rpg.scenes.title import EndingScene, TitleScene
+    fresh.reset(EndingScene(fresh))
+    fresh.scene.phase = 2
+    fresh.fade = 0.5
+    fresh.fade_dir = -1
+    fresh.fade_speed = 2.0
+    frame(fresh, pygame.K_z)
+    assert fresh.fade_dir == 1 and fresh.fade > 0.5
+    for _ in range(120):
+        if isinstance(fresh.scene, TitleScene):
+            break
+        idle(fresh, 1)
+    assert isinstance(fresh.scene, TitleScene)
+
+
 def test_save_options_is_atomic(tmp_path, monkeypatch):
     """save_options flushes + fsyncs .tmp before os.replace, and a failed write keeps old options.json with no .tmp."""
     from rpg import settings as S

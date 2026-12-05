@@ -1,5 +1,6 @@
 """Persistent game state: party, inventory, flags, quests, save/load."""
 import json
+import math
 import os
 import shutil
 import time
@@ -234,14 +235,18 @@ class GameState:
     @classmethod
     def from_dict(cls, d):
         g = cls()
-        g.party = [Character.from_dict(m) for m in d["party"]]
+        party = d["party"]
+        if not isinstance(party, list) or not party:
+            raise ValueError("party must be a non-empty list")
+        g.party = [Character.from_dict(m) for m in party]
+        if not isinstance(d["inventory"], dict):
+            raise ValueError("inventory must be a dict")
         g.inventory = {k: v for k, v in d["inventory"].items() if k in db.ITEMS}
         g.gold = d["gold"]
         g.flags = set(d["flags"])
         g.counters = d.get("counters", {})
         g.quests = d.get("quests", {})
-        g.map_id = d["map_id"]
-        g.pos = tuple(d["pos"])
+        g.map_id, g.pos = _validate_map_and_pos(d["map_id"], d["pos"])
         g.facing = d.get("facing", "down")
         g.play_time = d.get("play_time", 0.0)
         g.steps = d.get("steps", 0)
@@ -252,6 +257,29 @@ class GameState:
 
 
 SAVE_VERSION = 2
+V1_MAP_REMAP = {"overworld": ("brinehollow", (15, 10))}
+
+
+def _validate_pos_shape(pos):
+    """Validate that pos is a 2-element sequence of non-bool integers and return (x, y)."""
+    if not isinstance(pos, (list, tuple)) or len(pos) != 2:
+        raise ValueError(f"invalid pos: {pos!r}")
+    x, y = pos
+    if isinstance(x, bool) or isinstance(y, bool) or not isinstance(x, int) or not isinstance(y, int):
+        raise ValueError(f"invalid pos coordinates: {pos!r}")
+    return (x, y)
+
+
+def _validate_map_and_pos(mid, pos):
+    """Validate map_id against world_data.BUILDERS and pos within the map grid bounds."""
+    from . import world_data
+    if not isinstance(mid, str) or mid not in world_data.BUILDERS:
+        raise ValueError(f"unknown map_id: {mid!r}")
+    x, y = _validate_pos_shape(pos)
+    grid = world_data.get_map(mid)["grid"]
+    if not (0 <= y < len(grid) and 0 <= x < len(grid[0])):
+        raise ValueError(f"pos out of bounds for {mid}: {pos!r}")
+    return mid, (x, y)
 
 
 class SaveError(Exception):
@@ -303,7 +331,10 @@ def is_v1_save(d):
     """v1 saves predate "save_version" and per-character "spells"."""
     if d.get("save_version") is not None:
         return False
-    return any(isinstance(m, dict) and "spells" not in m for m in d.get("party", []))
+    party = d.get("party")
+    if not isinstance(party, list):
+        return False
+    return any(isinstance(m, dict) and "spells" not in m for m in party)
 
 
 def migrate_v1_to_v2(d):
@@ -316,6 +347,12 @@ def migrate_v1_to_v2(d):
     inv = out["inventory"]
     for item in ("rune_fire", "rune_life", "form_bolt", "form_nova"):
         inv.setdefault(item, 1)
+    mid = out.get("map_id")
+    if isinstance(mid, str) and mid in V1_MAP_REMAP:
+        _validate_pos_shape(out["pos"])
+        new_mid, new_pos = V1_MAP_REMAP[mid]
+        out["map_id"] = new_mid
+        out["pos"] = list(new_pos)
     out["save_version"] = SAVE_VERSION
     return out
 
@@ -375,10 +412,33 @@ def slot_summary(slot):
     try:
         with open(path, encoding="utf-8") as f:
             d = json.load(f)
-        lead = d["party"][0]
-        return {"level": lead["level"], "map_id": d["map_id"], "time": d.get("play_time", 0),
-                "saved_at": d.get("saved_at", ""), "shards": sum(1 for i in range(1, 6)
-                                                                  if d["inventory"].get(f"shard_{i}"))}
+        if not isinstance(d, dict):
+            return None
+        party = d["party"]
+        if not isinstance(party, list) or not party:
+            return None
+        lead = party[0]
+        level = lead["level"]
+        if isinstance(level, bool) or not isinstance(level, int):
+            return None
+        inv = d["inventory"]
+        if not isinstance(inv, dict):
+            return None
+        mid = d["map_id"]
+        pos = d["pos"]
+        if is_v1_save(d) and isinstance(mid, str) and mid in V1_MAP_REMAP:
+            _validate_pos_shape(pos)
+            mid, pos = V1_MAP_REMAP[mid]
+        mid, _ = _validate_map_and_pos(mid, pos)
+        play_time = d.get("play_time", 0)
+        if isinstance(play_time, bool) or not isinstance(play_time, (int, float)) or not math.isfinite(play_time):
+            return None
+        saved_at = d.get("saved_at", "")
+        if not isinstance(saved_at, str):
+            return None
+        return {"level": level, "map_id": mid, "time": play_time,
+                "saved_at": saved_at, "shards": sum(1 for i in range(1, 6)
+                                                    if inv.get(f"shard_{i}"))}
     except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         return None
 
