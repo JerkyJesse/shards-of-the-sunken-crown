@@ -224,3 +224,153 @@ def test_interact_prompt_shows_when_facing_npc():
     h.fx, h.fy, h.dir = 0.0, -1.0, "up"
     p.show_map = True
     assert p.interact_target() is None
+
+
+def test_hud_reports_auto_aim_target_and_respects_shape_and_life():
+    from rpg import spells as SP
+    from rpg.action import Sim
+    from rpg.world_data import get_map
+    st = make_state(10, party=("lyra",))
+    sim = Sim(st)
+    hero = sim.add_hero(st.party[0], pid=0)
+    m = get_map("thornwood")
+    sim.load_map(m, st.pos, [])
+    for a in list(sim.enemies()):
+        sim.actors.remove(a)
+    hero.x, hero.y = 160.0, 160.0
+    hero.fx, hero.fy, hero.dir = 1.0, 0.0, "right"
+    e_near = sim.make_enemy("slime", hero.x + 80, hero.y)
+    sim.make_enemy("slime", hero.x + 250, hero.y)
+    sim.make_enemy("slime", hero.x + 100, hero.y + 120)
+    for shape in ("bolt", "orb", "beam", "wall"):
+        hero.char.spells = [SP.make(["fire"], shape), None, None, None]
+        hero.refresh_spells()
+        hero.sel = 0
+        assert sim.hud_for(0)["aim"] == e_near.id, shape
+    hero.fx, hero.fy, hero.dir = -1.0, 0.0, "left"
+    assert sim.hud_for(0)["aim"] is None
+    hero.fx, hero.fy, hero.dir = 1.0, 0.0, "right"
+    e_near.x = hero.x + 240
+    assert sim.hud_for(0)["aim"] is None
+    e_near.x = hero.x + 80
+    assert sim.hud_for(0)["aim"] == e_near.id
+    hero.char.spells = [SP.make(["fire"], "nova"), None, None, None]
+    hero.refresh_spells()
+    assert sim.hud_for(0)["aim"] is None
+    hero.char.spells = [SP.make(["fire"], "bolt"), None, None, None]
+    hero.refresh_spells()
+    hero.sel = 1
+    assert sim.hud_for(0)["aim"] is None
+    hero.sel = 0
+    hero.hp = 0
+    hero.dead = True
+    assert sim.hud_for(0)["aim"] is None
+    hero.dead = False
+    hero.hp = hero.max_hp
+    c1 = Character("kael", 10)
+    c2 = Character("brom", 10)
+    c3 = Character("lyra", 10)
+    st.party.extend([c1, c2, c3])
+    ally_full = sim.add_hero(c1, ai="ally")
+    ally_mid = sim.add_hero(c2, ai="ally")
+    ally_low = sim.add_hero(c3, ai="ally")
+    ally_full.x, ally_full.y = hero.x + 50, hero.y
+    ally_mid.x, ally_mid.y = hero.x + 40, hero.y + 80
+    ally_mid.hp = int(ally_mid.max_hp * 0.7)
+    ally_low.x, ally_low.y = hero.x + 60, hero.y + 100
+    ally_low.hp = int(ally_low.max_hp * 0.3)
+    hero.char.spells = [SP.make(["life"], "bolt"), None, None, None]
+    hero.refresh_spells()
+    assert sim.hud_for(0)["aim"] == ally_low.id
+    hero.fx, hero.fy, hero.dir = -1.0, 0.0, "left"
+    assert sim.hud_for(0)["aim"] is None
+
+
+def test_view_draws_reticle_dash_indicator_and_survives_malformed_hud_and_warn(monkeypatch):
+    import pygame
+    import pytest
+    from rpg import spells as SP, settings as S, ui
+    from rpg.action import Sim
+    from rpg.view import View
+    from rpg.world_data import get_map
+    g = game()
+    st = make_state(10, party=("lyra",))
+    sim = Sim(st)
+    hero = sim.add_hero(st.party[0], pid=0)
+    sim.load_map(get_map("thornwood"), st.pos, [])
+    for a in list(sim.enemies()):
+        sim.actors.remove(a)
+    hero.x, hero.y = 160.0, 160.0
+    hero.fx, hero.fy, hero.dir = 1.0, 0.0, "right"
+    hero.char.spells = [SP.make(["fire"], "bolt"), None, None, None]
+    hero.refresh_spells()
+    e = sim.make_enemy("slime", hero.x + 60, hero.y)
+    boss = sim.make_enemy("thornmother", hero.x + 120, hero.y + 10)
+    v = View(g)
+    v.add_events([
+        {"k": "warn", "x": True, "y": 10, "x2": 20, "y2": 20},
+        {"k": "warn", "x": 10, "y": 10, "x2": 20, "y2": 20, "d": True},
+        {"k": "warn", "x": 10, "y": 10, "x2": 20, "y2": 20, "w": False},
+        {"k": "warn", "x": 10, "y": 10, "x2": 20, "y2": 20, "d": float("nan")},
+    ])
+    assert not v.warns
+    hud = sim.hud_for(0)
+    assert hud["aim"] == e.id
+    snap = sim.snapshot()
+    s_no_aim = pygame.Surface(g.screen.get_size())
+    v.draw(s_no_aim, snap, 0, dict(hud, aim=None), [], set())
+    calls = []
+    orig_ret = v.draw_reticle
+    monkeypatch.setattr(v, "draw_reticle", lambda *a: (calls.append(a), orig_ret(*a))[-1])
+    v.draw(g.screen, snap, 0, hud, [], set())
+    assert len(calls) == 1 and calls[0][3] is False and calls[0][4] is False
+    assert pygame.image.tostring(g.screen, "RGB") != pygame.image.tostring(s_no_aim, "RGB")
+    calls.clear()
+    v.draw(g.screen, snap, 0, dict(hud, aim=boss.id), [], set())
+    assert len(calls) == 1 and calls[0][3] is True and calls[0][4] is False
+    calls.clear()
+    v.draw(g.screen, snap, 0, dict(hud, aim=hero.id), [], set())
+    assert len(calls) == 1 and calls[0][3] is False and calls[0][4] is True
+    snap_with_id1 = dict(snap, actors=[[1, 1, "slime", 200.0, 160.0, "left", 0, 10, 10, 0, "S", 0, "", -1, 0]] + snap["actors"])
+    calls.clear()
+    v.draw(g.screen, snap_with_id1, 0, dict(hud, aim=True), [], set())
+    v.draw(g.screen, snap, 0, dict(hud, aim=999999), [], set())
+    dead_snap = dict(snap, actors=[[e.id, 1, "slime", e.x, e.y, "left", 0, 0, 10, 2, "S", 0, "", -1, 0]])
+    v.draw(g.screen, dead_snap, 0, dict(hud, aim=e.id), [], set())
+    assert not calls
+    texts = []
+    bars = []
+    orig_text = ui.text
+    orig_bar = ui.bar
+    monkeypatch.setattr(ui, "text", lambda *a, **kw: (texts.append((a[1], a[2])), orig_text(*a, **kw))[-1])
+    monkeypatch.setattr(ui, "bar", lambda *a, **kw: (bars.append((a[1], a[2])), orig_bar(*a, **kw))[-1])
+    bx = S.VIEW_W - 4 - 4 * 66
+    by = S.VIEW_H - 30
+    s_ready = pygame.Surface(g.screen.get_size())
+    v.draw_hud(s_ready, snap, 0, dict(hud, dash=0.0))
+    assert any(t == "Shift Ready" and bx <= pos[0] <= bx + 20 and by - 16 <= pos[1] <= by for t, pos in texts)
+    texts.clear()
+    bars.clear()
+    s_cd = pygame.Surface(g.screen.get_size())
+    v.draw_hud(s_cd, snap, 0, dict(hud, dash=0.35))
+    assert any(t == "Shift" and bx <= pos[0] <= bx + 20 and by - 16 <= pos[1] <= by for t, pos in texts)
+    assert any(bx <= rect[0] <= bx + 60 and by - 14 <= rect[1] <= by and frac == pytest.approx(0.5, abs=0.02)
+               for rect, frac in bars)
+    assert pygame.image.tostring(s_ready, "RGB") != pygame.image.tostring(s_cd, "RGB")
+    v.draw(g.screen, snap, 0, [1], [], set())
+    v.draw_hud(g.screen, snap, 0, [1])
+    v.draw_hud(g.screen, snap, 0, {
+        "id": 1,
+        "slots": [["Supercalifragilistic", "bad", float("inf"), "bad"], ["x", True, float("nan"), [999, -5, "x"]], "bad", None],
+        "sel": True,
+        "pot": "bad",
+        "eth": True,
+        "gold": None,
+        "dash": float("inf"),
+        "aim": True,
+    })
+    v.draw_hud(g.screen, snap, 0, {
+        "slots": [["LongSingleWordName", 5, "bad", [255, 255, 255]]],
+        "sel": 0,
+        "dash": "bad",
+    })

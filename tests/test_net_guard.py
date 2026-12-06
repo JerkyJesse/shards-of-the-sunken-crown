@@ -679,3 +679,262 @@ def test_play_host_guards_duplicate_and_malformed_hello(thread_errors):
         s1.close()
         s2.close()
         scene.end_net("test done")
+
+
+def test_play_host_rejects_version_mismatch_for_v2_1_0(thread_errors):
+    """PlayScene.poll_net must enforce VERSION == '2.1.0' and reject missing or stale versions."""
+    from rpg import settings as S
+
+    assert S.VERSION == "2.1.0"
+    g, scene, h = _boot_hosted_play()
+    good = None
+    try:
+        for bad_hello in (
+            {"t": "hello", "name": "Stale", "cls": "mage", "version": "2.0.0"},
+            {"t": "hello", "name": "NoVer", "cls": "mage"},
+            {"t": "hello", "name": "NumVer", "cls": "mage", "version": 210},
+            {"t": "hello", "name": "BoolVer", "cls": "mage", "version": True},
+            {"t": "hello", "name": "ListVer", "cls": "mage", "version": ["2.1.0"]},
+        ):
+            c = net.connect(LOCAL, _port(h))
+            try:
+                c.send(bad_hello)
+                got = []
+
+                def got_end(conn=c, buf=got):
+                    buf.extend(conn.recv_all())
+                    return any(m.get("t") == "end" for m in buf)
+
+                assert _step_until(g, got_end, timeout=3.0), (bad_hello, got)
+                ends = [m for m in got if m.get("t") == "end"]
+                assert ends and "2.1.0" in ends[-1].get("reason", ""), (bad_hello, got)
+                assert not any(m.get("t") == "welcome" for m in got)
+            finally:
+                c.close()
+            _step_until(g, lambda: True, timeout=0.05)
+        assert len(scene.net_clients) == 0
+        assert len(scene.sim.heroes()) == 1
+
+        good = net.connect(LOCAL, _port(h))
+        good.send({"t": "hello", "name": "Valid210", "cls": "cleric", "version": S.VERSION})
+        assert _step_until(g, lambda: len(scene.net_clients) == 1)
+        got = _recv_until(good, lambda msgs: any(m.get("t") == "welcome" for m in msgs))
+        assert any(m.get("t") == "welcome" for m in got)
+    finally:
+        if good is not None:
+            good.close()
+        scene.end_net("test done")
+
+
+def _boot_client_against_host(host):
+    from helpers import game
+    from rpg.scenes.netplay import ClientScene
+
+    g = game()
+    c = net.connect(LOCAL, _port(host))
+    c.send({"t": "hello", "name": "Client", "cls": "mage"})
+    got = _poll_until(host, lambda msgs: any(m.get("t") == "hello" for _, m in msgs))
+    cid = [i for i, m in got if m.get("t") == "hello"][0]
+    cs = ClientScene(g, c, "Client")
+    g.reset(cs)
+    return g, cs, c, cid
+
+
+def _valid_snap():
+    return {
+        "t": "snap",
+        "map": "brinehollow",
+        "mode": "campaign",
+        "actors": [[1, 0, "lyra", 376.0, 170.0, "up", 0, 50, 50, 0, "Lyra", 0, "", 1, 0]],
+        "proj": [],
+        "zones": [],
+        "party": [["Lyra", 50, 50, 20, 20, 5, 1, "lyra", 0, 0.0]],
+        "hidden": [],
+        "ev": [],
+        "banner": None,
+        "hud": {
+            "id": 1,
+            "slots": [["Fire Bolt", 4, 0.0, [255, 120, 40]], None, None, None],
+            "sel": 0,
+            "pot": 2,
+            "eth": 1,
+            "gold": 50,
+            "dash": 0.0,
+            "aim": None,
+        },
+    }
+
+
+def _pump_client_msg(host, cid, g, msg, frames=10):
+    host.send(cid, msg)
+    for _ in range(frames):
+        g.step(1 / 30, [])
+        time.sleep(0.004)
+
+
+def test_client_scene_survives_hostile_hud_and_warn_over_socket(host, thread_errors):
+    """ClientScene.draw and View must survive malformed hud types, NaN/overflow numbers, and bad warn events."""
+    from rpg.scenes.netplay import _draw_client_world, client_interact_target
+
+    g, cs, c, cid = _boot_client_against_host(host)
+    try:
+        _pump_client_msg(host, cid, g, {"t": "welcome", "pid": 1, "mode": "campaign", "cls": "mage", "spells": [], "name": "Lyra"})
+        _pump_client_msg(host, cid, g, _valid_snap())
+        assert cs.pid == 1 and cs.snap is not None
+
+        hostile_snaps = [
+            dict(_valid_snap(), hud=None),
+            dict(_valid_snap(), hud=[1]),
+            dict(_valid_snap(), hud=True),
+            dict(_valid_snap(), hud="bad"),
+            dict(_valid_snap(), hud=123),
+            dict(_valid_snap(), hud={
+                "id": 1,
+                "slots": [
+                    ["LongSingleWord", True, float("nan"), [999, -5, "x"]],
+                    ["OverflowCost", 10**400, float("inf"), [255, 255, 255]],
+                    "bad",
+                    None,
+                ],
+                "sel": True,
+                "pot": "bad",
+                "eth": 10**400,
+                "gold": None,
+                "dash": float("nan"),
+                "aim": True,
+            }),
+            dict(_valid_snap(), hud={
+                "slots": "not_a_list",
+                "sel": 10**400,
+                "dash": 10**400,
+                "aim": 10**400,
+            }),
+            dict(
+                _valid_snap(),
+                actors=[
+                    [1, 0, "lyra", 376.0, 170.0, "up", 0, 50, 50, 0, "Lyra", 0, "", 1, 0],
+                    [2, 1, "slime", 1e40, 1e40, "down", 0, 10, 10, 0, "Far", 0, "", -1, 0],
+                ],
+                hud={"slots": [], "sel": 0, "dash": 0.0, "aim": 2},
+            ),
+            dict(_valid_snap(), ev=[
+                {"k": "warn"},
+                {"k": "warn", "x": True, "y": 10, "x2": 20, "y2": 20},
+                {"k": "warn", "x": 10, "y": 10, "x2": 20, "y2": 20, "d": True},
+                {"k": "warn", "x": 10, "y": 10, "x2": 20, "y2": 20, "w": False},
+                {"k": "warn", "x": 10, "y": 10, "x2": 20, "y2": 20, "d": float("nan")},
+                {"k": "warn", "x": 1e400, "y": 0, "x2": 10, "y2": 10},
+                {"k": "warn", "x": 10**20, "y": 0, "x2": 10**20 + 10, "y2": 10},
+            ]),
+        ]
+        for snap in hostile_snaps:
+            _pump_client_msg(host, cid, g, snap, frames=4)
+            cs.draw(g.screen)
+            _draw_client_world(cs, g.screen, cs.snap, cs.statics())
+            client_interact_target(cs, cs.snap)
+        assert cs.ended is None and g.scene is cs
+    finally:
+        c.close()
+
+
+def test_client_scene_rejects_malformed_welcome_and_bool_pid(host, thread_errors):
+    """ClientScene.update and View must ignore malformed welcomes and never match bool pid=True to pid=1."""
+    from rpg.scenes.netplay import client_interact_target
+
+    g, cs, c, cid = _boot_client_against_host(host)
+    try:
+        for bad_welcome in (
+            {"t": "welcome"},
+            {"t": "welcome", "pid": True, "spells": 123},
+            {"t": "welcome", "pid": "bad", "spells": None},
+        ):
+            _pump_client_msg(host, cid, g, bad_welcome, frames=4)
+            assert cs.pid is None
+            cs.draw(g.screen)
+
+        _pump_client_msg(host, cid, g, {"t": "welcome", "pid": 1, "mode": "campaign", "cls": "mage", "spells": [], "name": "Lyra"})
+        _pump_client_msg(host, cid, g, _valid_snap())
+        assert cs.pid == 1 and client_interact_target(cs, cs.snap) is not None
+
+        bool_pid_snap = dict(
+            _valid_snap(),
+            actors=[[99, 1, "slime", 376.0, 170.0, "up", 0, 33, 50, 0, "Spoof", 0, "", True, 0]],
+            party=[["Spoof", 33, 50, 20, 20, 5, True, "lyra", 0, 0.0]],
+        )
+        cs.view.my_hp = None
+        assert client_interact_target(cs, bool_pid_snap) is None
+        cs.view.draw(g.screen, bool_pid_snap, 1, None, [], set())
+        assert cs.view.my_hp is None, "View.draw must not treat bool pid=True as integer pid=1"
+    finally:
+        c.close()
+
+
+def test_client_scene_survives_hostile_actors_and_dir_over_socket(host, thread_errors):
+    """ClientScene.draw, View, and client_interact_target must survive short rows and corrupt actor fields/dir."""
+    from rpg.scenes.netplay import _draw_client_world, client_interact_target, interp_snapshot
+
+    g, cs, c, cid = _boot_client_against_host(host)
+    try:
+        _pump_client_msg(host, cid, g, {"t": "welcome", "pid": 1, "mode": "campaign", "cls": "mage", "spells": [], "name": "Lyra"})
+        _pump_client_msg(host, cid, g, _valid_snap())
+
+        hostile_actor_snaps = [
+            dict(_valid_snap(), actors=[[1, 0, "lyra", 376.0, 170.0], [2, 1], "junk"]),
+            dict(_valid_snap(), actors=None),
+            dict(_valid_snap(), actors=[[1, 0, "lyra", 376.0, 170.0, "up", 0, 50, 50, True, "Lyra", 0, "", True, 0]]),
+            dict(_valid_snap(), actors=[[1, 0, "lyra", 376.0, 170.0, "up", 0, 50, 50, "bad", "Lyra", 0, "", 1, 0]]),
+            dict(_valid_snap(), actors=[[1, 0, "lyra", 376.0, 170.0, "diag", 0, 50, 50, 0, "Lyra", 0, "", 1, 0]]),
+            dict(_valid_snap(), actors=[[1, 0, "lyra", 376.0, 170.0, ["down"], 0, 50, 50, 0, "Lyra", 0, "", 1, 0]]),
+            dict(_valid_snap(), actors=[[1, 0, ["lyra"], float("nan"), 10**400, None, "bad", "bad", None, None, 123, "bad", 123, 1, "bad"]]),
+        ]
+        for snap in hostile_actor_snaps:
+            _pump_client_msg(host, cid, g, snap, frames=3)
+            cs.draw(g.screen)
+            cleaned = interp_snapshot(cs.snap_prev, snap, 0.5)
+            _draw_client_world(cs, g.screen, cleaned, cs.statics())
+            client_interact_target(cs, cleaned)
+        assert cs.ended is None and g.scene is cs
+    finally:
+        c.close()
+
+
+def test_client_scene_survives_hostile_snap_containers_and_arena_scores(host, thread_errors):
+    """ClientScene must survive corrupt party/zones/proj/hidden/banner/ev/map/flags/inv and arena scores."""
+    from rpg.scenes.netplay import _draw_client_world, client_interact_target, interp_snapshot
+
+    g, cs, c, cid = _boot_client_against_host(host)
+    try:
+        _pump_client_msg(host, cid, g, {"t": "welcome", "pid": 1, "mode": "campaign", "cls": "mage", "spells": [], "name": "Lyra"})
+        _pump_client_msg(host, cid, g, _valid_snap())
+
+        hostile_payloads = [
+            dict(_valid_snap(), party="bad"),
+            dict(_valid_snap(), party=[["Lyra"], ["Lyra", "bad", 50, 10**400, 20, 5, True, "lyra", 0, "bad"]]),
+            dict(_valid_snap(), zones=[[100, 100, -5, [255, 0, 0], 1.0], [100, 100]]),
+            dict(_valid_snap(), proj=[[100, 100], [100, 100, -1, "bad", "bolt"]]),
+            dict(_valid_snap(), hidden=[["unhashable"]]),
+            dict(_valid_snap(), banner=["OnlyOne"]),
+            dict(_valid_snap(), banner=True),
+            dict(_valid_snap(), ev="not_a_list"),
+            dict(_valid_snap(), ev=["bad_item", {}, {"k": "pop"}]),
+            dict(_valid_snap(), mode="arena", actors=[[1, 0, "lyra", 376.0, 170.0, "up", 0, 50, 50, 0, 123, 0, "", 1, "bad"], [2, 0]]),
+            dict(_valid_snap(), map="bogus_map"),
+            dict(_valid_snap(), map=["brinehollow"]),
+            dict(_valid_snap(), flags=None, opened=None, inv="bad", quests={"main": "bad"}),
+            dict(_valid_snap(), flags=["met_elder"], inv={"shard_1": "bad"}),
+        ]
+        for snap in hostile_payloads:
+            _pump_client_msg(host, cid, g, snap, frames=3)
+            cs.draw(g.screen)
+            cleaned = interp_snapshot(cs.snap_prev, snap, 0.5)
+            _draw_client_world(cs, g.screen, cleaned, cs.statics())
+            client_interact_target(cs, cleaned)
+
+        cs.show_map = True
+        _pump_client_msg(host, cid, g, dict(_valid_snap(), actors=[[1, 0, "lyra", "bad", None], "junk"]), frames=3)
+        cs.draw(g.screen)
+        assert cs.ended is None and g.scene is cs
+    finally:
+        cs.show_map = False
+        c.close()
+

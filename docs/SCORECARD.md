@@ -212,3 +212,48 @@ Measured on 2026-12-05 on branch `v2-realtime` (base `7415f9f` plus Wave 4 co-op
 | `thornwood` | `192.168.86.137` | 1 | 200 | 1,477.0 | 1,752 | 29,539.4 | 29,539.4 |
 | `thornwood` | `127.0.0.1` | 3 | 200 | 1,581.5 | 2,237 | 31,630.2 | 94,369.5 |
 | `thornwood` | `192.168.86.137` | 3 | 200 | 1,581.5 | 2,237 | 31,630.2 | 94,369.5 |
+
+## After Wave 5 (v2.1.0 Final Update)
+
+Measured on 2026-12-06 on branch `v2.1-polish` (`1d1c2b0` plus Wave 5 v2.1.0 polish, wire hardening, `VERSION = "2.1.0"` at `rpg/settings.py:6`, and `dist/ShardsOfTheSunkenCrown.exe`), capturing `CHARGE_WIND = 0.45` (`rpg/action.py:16,1109-1113,1159-1164`), `flow_to`/`steer` wall pathfinding (`rpg/action.py:431-501,1002,1091,1100,1123`), `snapshot` flag bit `32` (`rpg/action.py:1258`), and `hud_for` `"aim"` (`rpg/action.py:1284-1288`), with `SDL_VIDEODRIVER=dummy`, `SDL_AUDIODRIVER=dummy`, Python 3.11.9, pygame 2.6.1, pytest 8.3.3, ruff 0.15.12, pyinstaller 6.20.0. Raw Round 1 logs: `.scratch/elo/logs/v21_*`.
+
+### Gates & Suite Denominator (`v2.1-polish` -> `v2.1.0`)
+| item | Round 1 baseline (`1d1c2b0`) | Round 2 post-build (`v2.1.0`) | command |
+|---|---|---|---|
+| whole suite | `238 passed in 133.05s (0:02:13)` (coordinator pre-descent: `238 passed in 122.44s`), exit 0 | `248 passed` (`238` + `2` `test_polish` (`yui`) + `3` `test_coop` (`niko`) + `5` `test_net_guard` (`rin`)); `bot_drive` in `tests/test_action.py:45` upgraded to `sim.steer` resolving 9/200 tree-stuck Thornwood seeds | `python -m pytest -q -p no:cacheprovider` |
+| ruff | `All checks passed!`, exit 0 | `All checks passed!`, exit 0 | `python -m ruff check .` |
+| `saves/` isolation | SHA256 identical (`options.json` `FAEF22B82A5D9D3A9CCA54843FC18DD56C22A9A384F27B39AD1E3DE0EFF1DDDF`, `slot3.json` `D63AB7B518B99C21D9DF11224E4990684073A8C360AE87A992844C641249A6B8`) | SHA256 identical before and after all Round 2 + rebuild checks | `Get-FileHash saves\* -Algorithm SHA256` |
+| exe & screenshots (`aria`) | — | `11` `docs/*.png` regenerated, `icon.ico` `1,777 B`, `dist/ShardsOfTheSunkenCrown.exe` `28,826,109 B` (`28,150 KB`, SHA256 `4256E801...AE300`), `ALIVE_8S=True` (`8.06s`, zero `crash.log`), `tests/run_all.py` `16/16` | `python tools/screenshots.py`; `python tools/build_exe.py`; `python tests/run_all.py` |
+
+### Boss Balance & Wall-Pathfinding Audit (`tools/balance.py 10` seeds 0-9 vs `.scratch/elo/balance_range.py 10 19` unseen seeds 10-19)
+Measured on `1d1c2b0` (subsequent `yui` diff in `rpg/action.py:684-705,1283-1288` extracted `aim_target` and added `"aim"` to `hud_for` with zero combat, movement, or AI changes).
+
+| boss | level | Wave 4 (0-9) | v2.1 seeds 0-9 (clear, mean/max game-s, hp_left) | v2.1 seeds 10-19 unseen (clear, mean/max game-s, hp_left) | note |
+|---|---:|---|---|---|---|
+| `thornmother` | 9 | 10/10, 30.5 / 34.9, 83% | 10/10, 30.7 / 39.4, 77% | 10/10, 31.7 / 50.4, 84% | seed 18 max 50.4 game-s |
+| `brack` | 14 | 10/10, 27.8 / 30.0, 91% | 10/10, 26.2 / 29.3, 89% | 10/10, 26.1 / 28.9, 88% | faster mean (-1.6s vs Wave 4) |
+| `wyrm` | 18 | 10/10, 26.3 / 28.4, 80% | 10/10, 25.8 / 28.3, 83% | 10/10, 26.0 / 28.6, 83% | flat across halves |
+| `lich` | 22 | 10/10, 25.5 / 32.9, 87% | **9/10**, 29.5 / 34.9, 74% | 10/10, 28.9 / 35.0, 75% | seed 3 wiped at 41.1 game-s (`hp_left 0%`); `test_boss_fights` seeds 0-2 cleared (24.8, 29.4, 29.7s) |
+| `king` | 28 | 10/10, 27.9 / 30.7, 77% | 10/10, 27.3 / 31.3, 86% | 10/10, 28.3 / 34.4, 79% | clears 20/20 across both halves |
+| **total (falsifier)** | — | **50/50 (100.0%)** | **49/50 (98.0%)** | **50/50 (100.0%)** | **delta +2.0 pp** (10-19 is not >10 pp below 0-9: **PASS**) |
+
+### MP Regen Probe on v2.1 (`python tools/mp_probe.py 10`, XP-locked L10, Thornwood spawns with `flow_to`/`steer`, `[30s, 60s)`)
+Measured on `1d1c2b0` (`rpg/action.py:871` MP regen unchanged across Wave 5 edits).
+
+| hero & spell | MP cost | seeds | min (/5s) | mean (/5s) | Wave 4 mean (/5s) | note |
+|---|---:|---|---:|---:|---:|---|
+| `kael_fire_bolt_4mp` | 4 | 0-9 | 1.17 | 1.58 | 1.30 | Warrior default bolt clears `>= 1.0/5s` across all 10 seeds |
+| `kael_seeking_bolt_6mp` | 6 | 0-9 | 0.67 | 0.97 | 0.78 | Still `< 1.0/5s` min on seeds 0, 2 (0.67) and 1, 3-5, 9 (0.83); TODO 2c remains PARKED |
+| `lyra_fire_nova_8mp` | 8 | 0-9 | 0.00 | 0.68 | 0.30 | 4/10 seeds survived into `[30s, 60s)` (seeds 0, 1: 1.17; 4: 2.33; 6: 2.17); 6/10 KO'd in melee Nova range |
+
+### Snapshot Size & Bandwidth on v2.1.0 (`python tools/net_measure.py`, measured by `rin`, live 60 FPS `DT=1/60`, 20 Hz, 10.0 game-s, `snaps=200`, zero warps)
+Measured post-`yui`/`niko` edits; `+6.0` to `+11.0 B` mean delta vs Wave 4 reflects `"aim"` in `Sim.hud_for` (`rpg/action.py:1284-1288` embedded via `rpg/scenes/play.py:1189-1190`) and `1d1c2b0` actor flag bit `32` (`rpg/action.py:1258`).
+
+| map | address | clients | snaps | mean bytes | max bytes | per-client B/s | total host B/s |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `brinehollow` | `127.0.0.1` | 1 | 200 | 604.6 | 789 | 12,092.9 | 12,092.9 |
+| `brinehollow` | `192.168.86.137` | 1 | 200 | 604.7 | 790 | 12,093.4 | 12,093.4 |
+| `thornwood` | `127.0.0.1` | 1 | 200 | 1,483.0 | 1,757 | 29,659.4 | 29,659.4 |
+| `thornwood` | `192.168.86.137` | 1 | 200 | 1,487.0 | 1,761 | 29,739.4 | 29,739.4 |
+| `thornwood` | `127.0.0.1` | 3 | 200 | 1,587.5 | 2,248 | 31,749.3 | 94,734.0 |
+| `thornwood` | `192.168.86.137` | 3 | 200 | 1,587.5 | 2,248 | 31,749.3 | 94,734.0 |

@@ -419,7 +419,6 @@ class Sim:
         ch = self.grid[ty][tx]
         return ch in SOLID and ch not in "~wLo" and not self.warp_at(tx, ty)
 
-    # ------------------------------------------------------------ navigation
     def nav_grid(self):
         """Per-tile solidity (terrain + visible solid statics), rebuilt when the map, statics or hidden set change."""
         k = (id(self.map), id(self.statics), len(self.statics), frozenset(self.hidden))
@@ -682,7 +681,8 @@ class Sim:
         if hit_any:
             self.sfx("hit")
 
-    def aim(self, a, heal_only=False):
+    def aim_target(self, a, heal_only=False):
+        """Return the auto-aim target Actor in front of a within 230 px, or None."""
         best, bd = None, 9e9
         pool = [t for t in self.actors if t is not a and t.alive and
                 ((not self.hostile(a, t) and t.hp < t.max_hp) if heal_only else self.hostile(a, t))]
@@ -699,6 +699,10 @@ class Sim:
                 score = t.hp / max(1, t.max_hp) * 100 + d * 0.1
             if score < bd:
                 best, bd = t, score
+        return best
+
+    def aim(self, a, heal_only=False):
+        best = self.aim_target(a, heal_only)
         if best:
             return norm(best.x - a.x, best.y - a.y)
         return a.fx, a.fy
@@ -1276,6 +1280,9 @@ class Sim:
                 slots.append([sp["name"], sp["cost"], round(a.spell_cd[i] / max(0.01, sp["cd"]), 2), list(sp["color"])])
             else:
                 slots.append(None)
+        sp = a.compiled[a.sel] if 0 <= a.sel < len(a.compiled) else None
+        tgt = self.aim_target(a, bool(sp["heal"] and not sp["harm"])) if (a.alive and sp and sp["shape"] != "nova") else None
         st = self.state
         return {"id": a.id, "slots": slots, "sel": a.sel, "pot": st.count("potion") + st.count("hi_potion"),
-                "eth": st.count("ether") + st.count("hi_ether"), "gold": st.gold, "dash": round(a.dash_cd, 2)}
+                "eth": st.count("ether") + st.count("hi_ether"), "gold": st.gold, "dash": round(a.dash_cd, 2),
+                "aim": tgt.id if tgt else None}

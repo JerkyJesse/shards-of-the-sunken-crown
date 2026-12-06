@@ -4,12 +4,12 @@ import os
 
 import pygame
 
-from .. import db, net, settings as S, spells as SP, ui
+from .. import action as A, db, net, settings as S, spells as SP, ui
 from ..engine import Scene, is_confirm, is_cancel, key_dir
 from ..view import View
-from ..world_data import get_map
+from ..world_data import BUILDERS, get_map
 from .common import DialogueScene
-from .play import ATTACK_KEYS, CAST_KEYS, SLOT_KEYS, read_move
+from .play import ATTACK_KEYS, CAST_KEYS, DIRV, PROMPT_VERBS, SLOT_KEYS, read_move
 
 CLASSES = [("warrior", "Warrior (Kael)"), ("mage", "Mage (Lyra)"), ("cleric", "Cleric (Brom)")]
 
@@ -135,8 +135,8 @@ def _s_str(v, default=""):
 
 
 def _s_num(v):
-    if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
-        return float(v)
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return _finite_float(v)
     return None
 
 
@@ -625,11 +625,11 @@ class ClientScene(Scene):
         self.game.push(DialogueScene(self.game, None, reason))
 
     def statics(self):
-        if not self.snap:
+        mid = self.snap.get("map") if isinstance(self.snap, dict) else None
+        if not isinstance(mid, str) or mid not in BUILDERS:
             return []
-        m = get_map(self.snap["map"])
         chk = _FlagCheck(self.flags, self.inv, self.party_ids, self.quests)
-        return [e for e in m["entities"] if chk.check(e.get("show"))]
+        return [e for e in get_map(mid)["entities"] if chk.check(e.get("show"))]
 
     def _reset_remote_ui(self, pop_all=False):
         self.dlg = None
@@ -703,40 +703,36 @@ class ClientScene(Scene):
             self.timeout = 0.0
             t = msg.get("t")
             if t == "welcome":
-                self.pid = msg["pid"]
-                self.mode = msg.get("mode", "campaign")
-                wcls = msg.get("cls")
-                if isinstance(wcls, str) and wcls in db.CLASSES:
-                    self.cls = wcls
-                self.me_char = _Char(_s_str(msg.get("name"), self.me_char.name), msg.get("spells", []))
-                self.status = ""
+                pid = msg.get("pid")
+                if isinstance(pid, int) and not isinstance(pid, bool) and pid >= 0:
+                    self.pid = pid
+                    self.mode = msg.get("mode") if msg.get("mode") in ("campaign", "arena") else "campaign"
+                    wcls = msg.get("cls")
+                    self.cls = wcls if isinstance(wcls, str) and wcls in db.CLASSES else self.cls
+                    spells = msg["spells"] if isinstance(msg.get("spells"), list) else []
+                    self.me_char, self.status = _Char(_s_str(msg.get("name"), self.me_char.name), spells), ""
             elif t == "snap":
+                mid = msg.get("map")
+                if not isinstance(mid, str) or mid not in BUILDERS:
+                    continue
                 had_snap = self.snap is not None
-                same_map = had_snap and self.snap.get("map") == msg.get("map")
+                same_map = had_snap and self.snap.get("map") == mid
                 if had_snap and not same_map:
                     self._reset_remote_ui(pop_all=False)
                 if same_map and 0.01 <= self._snap_age <= 0.5:
                     self.snap_interval = self.snap_interval * 0.7 + self._snap_age * 0.3
-                self.snap_prev = self.snap if same_map else None
-                self.snap = msg
-                self.since_snap = 0.0
-                self._snap_age = 0.0
+                self.snap_prev, self.snap = self.snap if same_map else None, msg
+                self.since_snap = self._snap_age = 0.0
                 self.hud = msg.get("hud")
-                if "flags" in msg:
-                    self.flags = set(msg["flags"])
-                    self.opened = set(msg.get("opened", []))
-                    self.inv = msg.get("inv", {})
-                    if isinstance(msg.get("party_ids"), list):
-                        self.party_ids = [h for h in msg["party_ids"] if isinstance(h, str)]
-                    if isinstance(msg.get("quests"), dict):
-                        self.quests = dict(msg["quests"])
-                self.view.add_events(msg.get("ev", []))
-                m = get_map(msg["map"])
+                _sync_snap_state(self, msg)
+                self.view.add_events(msg["ev"] if isinstance(msg.get("ev"), list) else [])
+                m = get_map(mid)
                 if self.music != m["music"]:
                     self.music = m["music"]
                     self.game.audio.music(self.music)
-                if msg.get("banner"):
-                    self.banner = msg["banner"]
+                b = msg.get("banner")
+                if isinstance(b, (list, tuple)) and len(b) >= 2 and isinstance(b[0], str) and (bt := _s_num(b[1])) is not None:
+                    self.banner = [_s_str(b[0]), bt]
             elif t == "ui_reset":
                 self._reset_remote_ui(pop_all=False)
             elif t == "say":
@@ -787,8 +783,9 @@ class ClientScene(Scene):
             self.notice[1] -= dt
             if self.notice[1] <= 0:
                 self.notice = None
-        if getattr(self, "banner", None):
-            self.banner[1] -= dt
+        b = getattr(self, "banner", None)
+        if isinstance(b, list) and len(b) >= 2 and _s_num(b[1]) is not None:
+            b[1] -= dt
         top = self.game.scene is self
         if top and not self.ended and not self.show_map and self.dlg is None and self.choice is None:
             mx, my = read_move()
@@ -818,16 +815,19 @@ class ClientScene(Scene):
         statics = self.statics()
         alpha = min(1.0, self.since_snap / max(0.01, self.snap_interval))
         snap = interp_snapshot(self.snap_prev, self.snap, alpha)
-        self.view.draw(surf, snap, self.pid, self.hud, statics, self.opened, getattr(self, "banner", None))
+        _draw_client_world(self, surf, snap, statics)
         if snap.get("mode") == "arena":
-            heroes = sorted([a for a in snap["actors"] if a[1] == 0], key=lambda a: -a[14])
+            raw_acts = snap.get("actors") if isinstance(snap.get("actors"), list) else []
+            heroes = sorted([a for a in raw_acts if isinstance(a, (list, tuple)) and len(a) >= 15
+                             and not isinstance(a[1], bool) and a[1] == 0], key=lambda a: -_s_int(a[14], 0))
             r = pygame.Rect(S.VIEW_W - 120, 18, 114, 10 + 12 * len(heroes))
             ui.window(surf, r, 200)
             for i, a in enumerate(heroes):
-                ui.text(surf, a[10][:10], (r.x + 6, r.y + 4 + i * 12), S.UI_HILITE if a[13] == self.pid else S.UI_TEXT, 10)
-                ui.text(surf, str(a[14]), (r.right - 6, r.y + 4 + i * 12), S.UI_TEXT, 10, right=True)
-            if snap.get("winner"):
-                ui.text(surf, f"{snap['winner']} WINS!", (S.VIEW_W // 2, 60), S.UI_HILITE, 22, center=True)
+                col = S.UI_HILITE if not isinstance(a[13], bool) and a[13] == self.pid else S.UI_TEXT
+                ui.text(surf, _s_str(a[10])[:10], (r.x + 6, r.y + 4 + i * 12), col, 10)
+                ui.text(surf, str(_s_int(a[14], 0)), (r.right - 6, r.y + 4 + i * 12), S.UI_TEXT, 10, right=True)
+            if isinstance(snap.get("winner"), str) and (w := _s_str(snap["winner"])):
+                ui.text(surf, f"{w} WINS!", (S.VIEW_W // 2, 60), S.UI_HILITE, 22, center=True)
         if self.choice is not None:
             box = pygame.Rect(8, S.VIEW_H - 112, S.VIEW_W - 16, 70)
             ui.window(surf, box, 230)
@@ -953,3 +953,109 @@ class ArenaSetupScene(Scene):
                 S.UI_DIM, 11, center=True)
         ui.text(surf, f"Hosting uses TCP port {net.DEFAULT_PORT}. Press C in the arena to craft spells.",
                 (box.centerx, box.bottom - 20), S.UI_DIM, 11, center=True)
+
+
+def _finite_float(v):
+    try:
+        f = float(v)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _sync_snap_state(client, msg):
+    raw_flags = msg.get("flags")
+    if isinstance(raw_flags, list):
+        client.flags = {x for x in raw_flags if isinstance(x, str)}
+    raw_opened = msg.get("opened")
+    if isinstance(raw_opened, list):
+        client.opened = {x for x in raw_opened if isinstance(x, str)}
+    raw_inv = msg.get("inv")
+    if isinstance(raw_inv, dict):
+        client.inv = {k: v for k, v in raw_inv.items()
+                      if isinstance(k, str) and k in db.ITEMS and _s_int(v, 0) > 0}
+    raw_party = msg.get("party_ids")
+    if isinstance(raw_party, list):
+        client.party_ids = [h for h in raw_party if isinstance(h, str)]
+    raw_quests = msg.get("quests")
+    if isinstance(raw_quests, dict):
+        client.quests = {k: v for k, v in raw_quests.items()
+                         if isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool)}
+
+
+def client_interact_target(client, snap, statics=None):
+    """The static the local co-op client would interact with right now, or None."""
+    if not isinstance(snap, dict) or snap.get("mode", client.mode) != "campaign":
+        return None
+    if client.game.scene is not client or client.show_map or client.ended:
+        return None
+    if client.dlg is not None or client.choice is not None or isinstance(client.pid, bool) or not isinstance(client.pid, int):
+        return None
+    actors = snap.get("actors")
+    if not isinstance(actors, list):
+        return None
+    me = next((a for a in actors if isinstance(a, (list, tuple)) and len(a) >= 14
+               and not isinstance(a[13], bool) and a[13] == client.pid), None)
+    if not me or (_s_int(me[9], 0) & 2):
+        return None
+    ax, ay = _s_num(me[3]), _s_num(me[4])
+    if ax is None or ay is None or abs(ax) > 100000 or abs(ay) > 100000:
+        return None
+    mid = snap.get("map")
+    if not isinstance(mid, str) or mid not in BUILDERS:
+        return None
+    grid = get_map(mid)["grid"]
+    h, w = len(grid), len(grid[0])
+    if statics is None:
+        statics = client.statics()
+    if not isinstance(statics, list):
+        return None
+    raw_hidden = snap.get("hidden")
+    hidden = {x for x in raw_hidden if isinstance(x, str)} if isinstance(raw_hidden, list) else set()
+
+    def static_at(tx, ty):
+        for e in statics:
+            if not isinstance(e, dict) or not isinstance(e.get("type"), str) or e["type"] not in A.STATIC_SOLID:
+                continue
+            if isinstance(e.get("x"), bool) or isinstance(e.get("y"), bool) or e.get("x") != tx or e.get("y") != ty:
+                continue
+            eid = e.get("id")
+            if isinstance(eid, str) and eid in hidden:
+                continue
+            return e
+        return None
+
+    d = me[5] if isinstance(me[5], str) else "down"
+    fx, fy = DIRV.get(d, (0, 1))
+    tx, ty = int((ax + fx * 13) // A.T), int((ay - 4 + fy * 13) // A.T)
+    ent = static_at(tx, ty)
+    if not ent and 0 <= ty < h and 0 <= tx < w and grid[ty][tx] == "k":
+        ent = static_at(int((ax + fx * 29) // A.T), int((ay - 4 + fy * 29) // A.T))
+    if not ent:
+        tx2, ty2 = int(ax // A.T), int((ay - 2) // A.T)
+        ent = static_at(tx2 + (1 if fx > 0.5 else -1 if fx < -0.5 else 0),
+                        ty2 + (1 if fy > 0.5 else -1 if fy < -0.5 else 0))
+    if not ent or ent.get("type") not in PROMPT_VERBS:
+        return None
+    if ent["type"] in ("chest", "save"):
+        return ent
+    chk = _FlagCheck(client.flags, client.inv, client.party_ids, client.quests)
+    for cond, script in ent.get("talk") or ():
+        if chk.check(cond):
+            return ent if script else None
+    return None
+
+
+def _draw_client_world(client, surf, snap, statics):
+    if not isinstance(snap, dict) or not isinstance(snap.get("map"), str) or snap["map"] not in BUILDERS:
+        return
+    b = getattr(client, "banner", None)
+    banner = b if isinstance(b, (list, tuple)) and len(b) >= 2 and isinstance(b[0], str) and _s_num(b[1]) is not None else None
+    cx, cy = client.view.draw(surf, snap, client.pid, client.hud, statics, client.opened, banner)
+    ent = client_interact_target(client, snap, statics)
+    if not ent:
+        return
+    verb = PROMPT_VERBS[ent["type"]]
+    if ent["type"] == "chest" and ent.get("id") in client.opened:
+        verb = "Empty"
+    client.view.draw_prompt(surf, ent["x"] * A.T + 8 - cx, ent["y"] * A.T - cy, verb)
