@@ -3,7 +3,7 @@ import os
 import sys
 
 TITLE = "Shards of the Sunken Crown"
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 
 VIEW_W, VIEW_H = 480, 320
 SCALE = 2

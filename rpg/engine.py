@@ -91,6 +91,7 @@ class Game:
         self.stack = []
         self.running = True
         self.state = None
+        self.checkpoint = None
         self.time = 0.0
         self.fade = 0.0
         self.fade_dir = 0

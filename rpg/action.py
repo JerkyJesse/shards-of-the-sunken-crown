@@ -1,6 +1,7 @@
 """Real-time action simulation: heroes, enemies, spells, projectiles, AI. Host-authoritative and render-agnostic."""
 import math
 import random
+from collections import deque
 
 from . import db
 from . import spells as SP
@@ -12,6 +13,7 @@ HERO_SPEED = 92.0
 XP_MULT = 2.0
 BOSS_DMG_MULT = {"frost_lich": 0.8, "drowned_king": 0.5}
 BOSS_HP_MULT = {"thornmother": 16.0, "captain_brack": 15.0, "magma_wyrm": 6.0, "frost_lich": 7.0, "drowned_king": 3.2}
+CHARGE_WIND = 0.45
 
 
 def dist(a, b):
@@ -138,6 +140,9 @@ class Actor:
         self.home = (x, y)
         self.minions = []
         self.compiled = [None] * 4
+        self.nav_t = 0.0
+        self.nav_wp = None
+        self.charge_wind = 0.0
 
     @property
     def hp(self):
@@ -256,6 +261,9 @@ class Sim:
         self.arena_spawns = []
         self.kill_limit = 10
         self.winner = None
+        self._nav_key = None
+        self._nav = None
+        self._flows = {}
 
     # ------------------------------------------------------------ setup
     def load_map(self, m, arrival, statics_visible):
@@ -410,6 +418,87 @@ class Sim:
             return True
         ch = self.grid[ty][tx]
         return ch in SOLID and ch not in "~wLo" and not self.warp_at(tx, ty)
+
+    def nav_grid(self):
+        """Per-tile solidity (terrain + visible solid statics), rebuilt when the map, statics or hidden set change."""
+        k = (id(self.map), id(self.statics), len(self.statics), frozenset(self.hidden))
+        if self._nav_key != k:
+            self._nav_key = k
+            self._nav = [[self.tile_solid(x, y) for x in range(self.w)] for y in range(self.h)]
+            self._flows = {}
+        return self._nav
+
+    def flow_to(self, tx, ty):
+        """BFS step-distance field toward tile (tx, ty); -1 marks unreachable tiles."""
+        nav = self.nav_grid()
+        f = self._flows.get((tx, ty))
+        if f is not None:
+            return f
+        if len(self._flows) >= 24:
+            self._flows.clear()
+        w, h = self.w, self.h
+        f = [[-1] * w for _ in range(h)]
+        if 0 <= tx < w and 0 <= ty < h:
+            f[ty][tx] = 0
+            dq = deque([(tx, ty)])
+            while dq:
+                x, y = dq.popleft()
+                d = f[y][x] + 1
+                for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                    if 0 <= nx < w and 0 <= ny < h and f[ny][nx] < 0 and not nav[ny][nx]:
+                        f[ny][nx] = d
+                        dq.append((nx, ny))
+        self._flows[(tx, ty)] = f
+        return f
+
+    def nav_blocked(self, nav, x, y, r):
+        for px, py in ((x - r, y - r * 0.5), (x + r, y - r * 0.5), (x - r, y + r * 0.5), (x + r, y + r * 0.5)):
+            tx, ty = int(px // T), int(py // T)
+            if not (0 <= tx < self.w and 0 <= ty < self.h) or nav[ty][tx]:
+                return True
+        return False
+
+    def clear_line(self, x0, y0, x1, y1, r):
+        """True when a body of radius r can slide straight from (x0, y0) to (x1, y1)."""
+        nav = self.nav_grid()
+        d = math.hypot(x1 - x0, y1 - y0)
+        n = int(d / 6) + 1
+        for i in range(1, n + 1):
+            k = i / n
+            if self.nav_blocked(nav, x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, r):
+                return False
+        return True
+
+    def waypoint(self, a, gx, gy):
+        """Next tile centre on the shortest walkable route to (gx, gy), or None to head straight there."""
+        r = a.radius if not a.boss else 9
+        if math.hypot(gx - a.x, gy - a.y) < 260 and self.clear_line(a.x, a.y, gx, gy, r):
+            return None
+        f = self.flow_to(int(gx // T), int(gy // T))
+        cx, cy = int(a.x // T), int(a.y // T)
+        if not (0 <= cx < self.w and 0 <= cy < self.h):
+            return None
+        cur = f[cy][cx]
+        best, bd = None, cur if cur >= 0 else 1 << 30
+        for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+            if 0 <= nx < self.w and 0 <= ny < self.h and 0 <= f[ny][nx] < bd:
+                best, bd = (nx, ny), f[ny][nx]
+        if best is None:
+            return None
+        return best[0] * T + 8, best[1] * T + 9
+
+    def steer(self, a, gx, gy, dt):
+        """Unit direction toward (gx, gy) that routes around walls; re-plans every 0.2 s."""
+        a.nav_t -= dt
+        if a.nav_t <= 0:
+            a.nav_t = 0.2
+            a.nav_wp = self.waypoint(a, gx, gy)
+        if a.nav_wp is None:
+            return norm(gx - a.x, gy - a.y)
+        wx, wy = a.nav_wp
+        if math.hypot(wx - a.x, wy - a.y) < 3:
+            a.nav_t = 0.0
+        return norm(wx - a.x, wy - a.y)
 
     def move(self, a, dx, dy):
         r = a.radius if not a.boss else 9
@@ -592,7 +681,8 @@ class Sim:
         if hit_any:
             self.sfx("hit")
 
-    def aim(self, a, heal_only=False):
+    def aim_target(self, a, heal_only=False):
+        """Return the auto-aim target Actor in front of a within 230 px, or None."""
         best, bd = None, 9e9
         pool = [t for t in self.actors if t is not a and t.alive and
                 ((not self.hostile(a, t) and t.hp < t.max_hp) if heal_only else self.hostile(a, t))]
@@ -609,6 +699,10 @@ class Sim:
                 score = t.hp / max(1, t.max_hp) * 100 + d * 0.1
             if score < bd:
                 best, bd = t, score
+        return best
+
+    def aim(self, a, heal_only=False):
+        best = self.aim_target(a, heal_only)
         if best:
             return norm(best.x - a.x, best.y - a.y)
         return a.fx, a.fy
@@ -905,7 +999,7 @@ class Sim:
         dx, dy = goal[0] - a.x, goal[1] - a.y
         d = math.hypot(dx, dy)
         if d > keep:
-            nx, ny = dx / d, dy / d
+            nx, ny = self.steer(a, goal[0], goal[1], dt) if d > 24 else (dx / d, dy / d)
             sp = HERO_SPEED * 0.95 * speed_mult
             self.move(a, nx * sp * dt, ny * sp * dt)
             if not target:
@@ -994,7 +1088,8 @@ class Sim:
             if d < want - 15:
                 self.move(e, -e.fx * speed * dt, -e.fy * speed * dt)
             elif d > want + 25:
-                self.move(e, e.fx * speed * dt, e.fy * speed * dt)
+                mx, my = self.steer(e, tgt.x, tgt.y, dt)
+                self.move(e, mx * speed * dt, my * speed * dt)
             e.anim += dt * 5
             if e.atk_cd <= 0 and d < 170:
                 e.atk_cd = random.uniform(1.8, 2.6)
@@ -1002,7 +1097,8 @@ class Sim:
                 self.release(e, dict(sp, speed=125, radius=4, life=1.7), direction=(e.fx, e.fy))
             return
         if d > e.radius + tgt.radius + 4:
-            self.move(e, e.fx * speed * dt, e.fy * speed * dt)
+            mx, my = self.steer(e, tgt.x, tgt.y, dt)
+            self.move(e, mx * speed * dt, my * speed * dt)
             e.anim += dt * 6
         elif e.atk_cd <= 0:
             e.windup = 0.28
@@ -1010,6 +1106,11 @@ class Sim:
             e.atk_cd = random.uniform(1.0, 1.4)
 
     def boss_ai(self, e, tgt, d, dt, speed):
+        if e.charge_wind > 0:
+            e.charge_wind -= dt
+            if e.charge_wind <= 0:
+                e.charge_t = 0.55
+            return
         if e.charge_t > 0:
             e.charge_t -= dt
             self.move(e, e.cfx * 190 * dt, e.cfy * 190 * dt)
@@ -1019,7 +1120,8 @@ class Sim:
                     h.hurt_t = 0.5
             return
         if d > e.radius + tgt.radius + 6:
-            self.move(e, e.fx * speed * dt, e.fy * speed * dt)
+            mx, my = self.steer(e, tgt.x, tgt.y, dt)
+            self.move(e, mx * speed * dt, my * speed * dt)
             e.anim += dt * 4
         elif e.atk_cd <= 0:
             e.windup = 0.35
@@ -1054,9 +1156,12 @@ class Sim:
             self.ev("ring", x=int(e.x), y=int(e.y - 10), r=30, c=sp["color"])
             self.sfx("magic")
         elif mv == "charge":
-            e.charge_t = 0.55
+            e.charge_wind = CHARGE_WIND
             e.cfx, e.cfy = e.fx, e.fy
-            e.flash = 0.3
+            e.flash = CHARGE_WIND
+            reach = 190 * 0.55
+            self.ev("warn", x=int(e.x), y=int(e.y - 6), x2=int(e.x + e.cfx * reach), y2=int(e.y - 6 + e.cfy * reach),
+                    d=CHARGE_WIND, w=int(e.radius * 2))
             self.sfx("encounter")
         elif mv == "summon":
             alive_min = [a for a in self.enemies() if not a.boss]
@@ -1149,7 +1254,8 @@ class Sim:
         acts = []
         for a in self.actors:
             flags = (1 if a.flash > 0 else 0) | (2 if a.dead else 0) | (4 if a.boss else 0) | \
-                    (8 if a.swing_t > 0 else 0) | (16 if a.hurt_t > 0.3 else 0)
+                    (8 if a.swing_t > 0 else 0) | (16 if a.hurt_t > 0.3 else 0) | \
+                    (32 if a.windup > 0 or a.charge_wind > 0 else 0)
             st = "".join(k[0] for k in a.status)
             acts.append([a.id, 0 if a.is_hero else 1, a.sprite, round(a.x, 1), round(a.y, 1), a.dir,
                          int(a.anim) % 4 if a.moving else 0, a.hp, a.max_hp, flags, a.name, a.palette, st,
@@ -1174,6 +1280,9 @@ class Sim:
                 slots.append([sp["name"], sp["cost"], round(a.spell_cd[i] / max(0.01, sp["cd"]), 2), list(sp["color"])])
             else:
                 slots.append(None)
+        sp = a.compiled[a.sel] if 0 <= a.sel < len(a.compiled) else None
+        tgt = self.aim_target(a, bool(sp["heal"] and not sp["harm"])) if (a.alive and sp and sp["shape"] != "nova") else None
         st = self.state
         return {"id": a.id, "slots": slots, "sel": a.sel, "pot": st.count("potion") + st.count("hi_potion"),
-                "eth": st.count("ether") + st.count("hi_ether"), "gold": st.gold, "dash": round(a.dash_cd, 2)}
+                "eth": st.count("ether") + st.count("hi_ether"), "gold": st.gold, "dash": round(a.dash_cd, 2),
+                "aim": tgt.id if tgt else None}

@@ -571,3 +571,164 @@ def test_client_scene_live_overlays_cancel_nul_and_hostile_wire():
     finally:
         conn.close()
         host.close()
+
+
+def test_coop_version_is_2_1_0_and_handshake_rejects_2_0_0():
+    assert S.VERSION == "2.1.0"
+    g, _p, host = _make_campaign()
+    stale = net.connect("127.0.0.1", host.port)
+    good = None
+    try:
+        stale.send({"t": "hello", "name": "OldClient", "cls": "mage", "version": "2.0.0"})
+        msgs = _pump(g, stale, 20)
+        ends = [m for m in msgs if m.get("t") == "end"]
+        assert ends and "2.1.0" in ends[-1].get("reason", "")
+
+        good, welcome = _connect_client(g, host, name="NewClient", cls="mage")
+        assert welcome["pid"] is not None
+    finally:
+        if good:
+            good.close()
+        stale.close()
+        host.close()
+
+
+def test_coop_client_interact_prompt_parity_and_suppression(monkeypatch):
+    from rpg.scenes.netplay import client_interact_target
+
+    g, p, host = _make_campaign(mid="brinehollow", pos=(14, 13), party=("kael", "lyra"))
+    for a in list(p.sim.enemies()):
+        p.sim.actors.remove(a)
+    conn = net.connect("127.0.0.1", host.port)
+    conn.send({"t": "hello", "name": "Prompter", "cls": "mage", "version": S.VERSION})
+    g_c = game()
+    cs = ClientScene(g_c, conn, "Prompter")
+    g_c.reset(cs)
+    try:
+        _pump_pair(p, g_c, frames=40)
+        assert cs.pid is not None and cs.snap is not None
+        actor = p.sim.player(cs.pid)
+        npc = next(e for e in p.sim.statics if e.get("id") == "elder")
+        actor.x, actor.y, actor.fx, actor.fy, actor.dir = npc["x"] * T + 8, (npc["y"] + 1) * T + 10, 0.0, -1.0, "up"
+        _pump_pair(p, g_c, frames=20)
+
+        calls = []
+        orig_prompt = cs.view.draw_prompt
+        monkeypatch.setattr(cs.view, "draw_prompt", lambda *a: (calls.append(a), orig_prompt(*a))[-1])
+
+        assert client_interact_target(cs, cs.snap) == npc
+        cs.draw(g_c.screen)
+        assert calls and calls[-1][-1] == "Talk"
+
+        actor.fx, actor.fy, actor.dir = 0.0, 1.0, "down"
+        _pump_pair(p, g_c, frames=20)
+        calls.clear()
+        assert client_interact_target(cs, cs.snap) is None
+        cs.draw(g_c.screen)
+        assert not calls
+
+        chest = next(e for e in p.sim.statics if e.get("id") == "ow_chest1")
+        actor.x, actor.y, actor.fx, actor.fy, actor.dir = chest["x"] * T + 8, (chest["y"] + 1) * T + 10, 0.0, -1.0, "up"
+        _pump_pair(p, g_c, frames=20)
+        calls.clear()
+        assert client_interact_target(cs, cs.snap) == chest
+        cs.draw(g_c.screen)
+        assert calls and calls[-1][-1] == "Open"
+
+        p.interact(actor, chest)
+        _pump_pair(p, g_c, frames=20)
+        assert chest["id"] in cs.opened
+        assert cs.dlg is not None
+        assert client_interact_target(cs, cs.snap) is None
+
+        g_c.step(1 / 30, [key(Z)])
+        assert cs.dlg is None
+        calls.clear()
+        assert client_interact_target(cs, cs.snap) == chest
+        cs.draw(g_c.screen)
+        assert calls and calls[-1][-1] == "Empty"
+
+        cs.show_map = True
+        assert client_interact_target(cs, cs.snap) is None
+        cs.show_map = False
+
+        cs.dlg = {"id": 99, "who": "NPC", "text": "Wait"}
+        assert client_interact_target(cs, cs.snap) is None
+        cs.dlg = None
+
+        cs.choice = {"id": 100, "who": None, "prompt": "Pick?", "options": ["Yes"], "index": 0}
+        assert client_interact_target(cs, cs.snap) is None
+        cs.choice = None
+
+        cs.ended = "Lost connection"
+        assert client_interact_target(cs, cs.snap) is None
+        cs.ended = None
+
+        g_c.push(ClientMenu(g_c, cs))
+        assert client_interact_target(cs, cs.snap) is None
+        g_c.pop()
+
+        assert client_interact_target(cs, dict(cs.snap, mode="arena")) is None
+        cs.mode = "arena"
+        arena_snap = dict(cs.snap)
+        arena_snap.pop("mode", None)
+        assert client_interact_target(cs, arena_snap) is None
+    finally:
+        conn.close()
+        host.close()
+
+
+def test_title_clears_checkpoint_and_gameover_rejects_malformed_checkpoints(monkeypatch):
+    from rpg.scenes.title import GameOverScene, TitleScene
+
+    g = game()
+    st = GameState()
+    st.party = [Character("kael", 5)]
+    st.map_id, st.pos = "thornwood", (19, 30)
+    g.checkpoint = {"name": "Thornwood", "state": st.to_dict()}
+    TitleScene(g)
+    assert g.checkpoint is None
+
+    for bad_cp in (
+        {"state": {}},
+        {"state": {}, "name": 123},
+        {"state": ["bad"], "name": "Bad"},
+    ):
+        g.checkpoint = bad_cp
+        go = GameOverScene(g)
+        assert go.checkpoint is None
+        assert len(go.menu.options) == 2
+
+    sfx_calls = []
+    monkeypatch.setattr(g.audio, "sfx", lambda k: sfx_calls.append(k))
+    for bad_state in (
+        {},
+        {"party": [{"id": "kael", "level": 1, "xp": 0, "hp": 10, "mp": 10, "equip": {}}], "inventory": None},
+        dict(st.to_dict(), flags=123),
+    ):
+        sfx_calls.clear()
+        g.checkpoint = {"name": "Corrupt", "state": bad_state}
+        go = GameOverScene(g)
+        assert go.checkpoint is not None
+        go.retry()
+        assert sfx_calls == ["buzz"]
+        assert g.fade_dir == 0
+
+    bad_facing = st.to_dict()
+    bad_facing["facing"] = ["up"]
+    g.checkpoint = {"name": "Thornwood", "state": bad_facing}
+    go = GameOverScene(g)
+    g.reset(go)
+    sfx_calls.clear()
+    step(g, 40)
+    step(g, 1, [key(Z)])
+    assert g.fade_dir == 1
+    assert sfx_calls.count("save") == 1
+    step(g, 1, [key(Z)])
+    assert sfx_calls.count("save") == 1
+    for _ in range(120):
+        if isinstance(g.scene, PlayScene) and not g.busy:
+            break
+        step(g, 1)
+    assert isinstance(g.scene, PlayScene)
+    assert g.state.facing == "down"

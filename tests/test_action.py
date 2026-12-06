@@ -42,7 +42,7 @@ def bot_drive(g, scene, seconds, cast_every=0.8):
                 f = min(foes, key=lambda e: math.hypot(e.x - me.x, e.y - me.y))
                 dx, dy = f.x - me.x, f.y - me.y
                 d = math.hypot(dx, dy)
-                FORCED["dir"] = (dx / d, dy / d) if d > 18 else (0, 0)
+                FORCED["dir"] = sim.steer(me, f.x, f.y, dt) if d > 24 else ((dx / d, dy / d) if d > 18 else (0, 0))
                 me.fx, me.fy = (dx / d, dy / d) if d else (me.fx, me.fy)
                 if d < 30:
                     evs.append(key(Z))

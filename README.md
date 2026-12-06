@@ -4,7 +4,7 @@ A classic-style 2D action RPG written from scratch in **Python + pygame**. Every
 
 > The sea has turned black. Three hundred years ago the Drowned King's crown was shattered into five shards to stop him drowning the world. Now his power is waking. Kael, a fisherman's son from Brinehollow, must find the shards first.
 
-> **v2.0.0 (Real-Time).** v2 replaces the turn-based battles and the overworld of v1.x with real-time combat, linked regions, spellcraft and co-op/PvP over IP.
+> **v2.1.0 (Real-Time).** v2 replaces the turn-based battles and the overworld of v1.x with real-time combat, linked regions, spellcraft and co-op/PvP over IP — and v2.1 completes the real-time polish update.
 
 | | |
 | --- | --- |
@@ -64,6 +64,7 @@ Co-op and PvP clients use the same field keys (Shift, Q/E, M, C/Esc for the clie
 - **Co-op over IP** — host-authoritative over TCP; up to 3 friends join the campaign (`MAX_CLIENTS = 3`, `rpg/net.py:9`) and take over Lyra/Brom or play as saved guest characters, with client-side movement smoothing.
 - **PvP arena** — host, join, or practice against bots; first to 10 knockouts wins.
 - **Procedural chiptune soundtrack** and sound effects, synthesized with the Python standard library.
+- **v2.1 polish** — enemies and companions path around walls instead of sticking to them; boss charges flash and paint a red lane on the ground before they fire; enemies about to strike show a red `!`; an auto-aim target reticle marks who your next shot locks onto; a HUD dash readiness indicator shows dash availability and cooldown; a "Z Talk / Open / Read" bubble appears over whatever you're facing (solo and on co-op clients); the screen jolts when you're hit and the edges pulse red under 30% HP; spell costs you can't afford turn red; and after a party wipe, Game Over offers **Retry** from the moment you entered the region, fully healed.
 
 ## Co-op and PvP over IP
 
@@ -129,6 +130,7 @@ The suite runs fully headless (SDL dummy drivers) and writes saves to a temporar
 | `tests/test_fuzz.py` | seeded random-key fuzz of every scene plus a bot run, failing on exceptions and soft-locks |
 | `tests/test_readme.py` | the README's Controls table: every key is bound in `rpg/` and driven here; version pins, Tests and Build sections match the repo |
 | `tests/test_coop.py` | co-op client shops/items/equipment, client-driven dialogue and choices, guest save/load/rejoin, wait-for-party warps, and snapshot interpolation |
+| `tests/test_polish.py` | v2.1 polish: retry-from-region after a party wipe, enemy and companion pathfinding around walls, boss charge telegraphs, auto-aim target reticle, HUD dash readiness indicator, low-HP warning and hit feedback |
 
 `python tools/balance.py 10` prints each boss's bot clear rate and fight length in game seconds on seeds 0-9.
 `python tools/net_measure.py` measures co-op snapshot bytes and bandwidth over loopback and the local LAN IP.

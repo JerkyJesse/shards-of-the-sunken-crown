@@ -54,7 +54,7 @@ def draw_crown(surf, cx, cy, t, scale=1.0):
 class TitleScene(Scene):
     def __init__(self, game):
         super().__init__(game)
-        self.t = 0.0
+        self.t, game.checkpoint = 0.0, None
         has_save = any(slot_summary(i) for i in range(1, S.SAVE_SLOTS + 1))
         self.menu = ui.Menu([("New Story", True), ("Continue", has_save), ("Host Co-op", True), ("Join Game", True),
                              ("PvP Arena", True), ("Quit", True)],
@@ -195,17 +195,42 @@ class GameOverScene(Scene):
         super().__init__(game)
         self.t = 0.0
         has_save = any(slot_summary(i) for i in range(1, S.SAVE_SLOTS + 1))
-        self.menu = ui.Menu([("Load Game", has_save), ("Title Screen", True)],
-                            (S.VIEW_W // 2 - 64, 190, 128, 50), row_h=18, cancel=False)
-        if not has_save:
+        cp = getattr(game, "checkpoint", None)
+        self.checkpoint = cp if isinstance(cp, dict) and isinstance(cp.get("state"), dict) and isinstance(cp.get("name"), str) else None
+        items = [("Load Game", has_save), ("Title Screen", True)]
+        if self.checkpoint:
+            items.insert(0, (f"Retry: {self.checkpoint['name']}"[:24], True))
+        w = 176 if self.checkpoint else 128
+        self.menu = ui.Menu(items, (S.VIEW_W // 2 - w // 2, 190, w, 14 + 18 * len(items)), row_h=18, cancel=False)
+        if not has_save and not self.checkpoint:
             self.menu.index = 1
 
+    def retry(self):
+        """Restart the region the party fell in, from the state it had on arrival, fully restored."""
+        from .play import PlayScene
+        try:
+            state = GameState.from_dict(self.checkpoint["state"])
+        except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+            self.game.audio.sfx("buzz")
+            return
+        state.facing = state.facing if isinstance(state.facing, str) else "down"
+        state.restore_all()
+
+        def go():
+            self.game.state = state
+            self.game.reset(PlayScene(self.game))
+        if self.game.fade_to(go):
+            self.game.audio.sfx("save")
+
     def handle_event(self, ev):
-        if self.t < 1.0:
+        if self.t < 1.0 or self.game.fade_dir == 1:
             return
         r = self.menu.handle(ev, self.game.audio)
         if r and r[0] == "select":
-            if r[1] == 0:
+            choice = r[1] - (1 if self.checkpoint else 0)
+            if choice < 0:
+                self.retry()
+            elif choice == 0:
                 from .shop import SaveLoadScene
                 self.game.push(SaveLoadScene(self.game, "load"))
             else:
