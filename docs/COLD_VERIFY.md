@@ -299,3 +299,28 @@ Restored `.scratch/cold_verify/tests/test_fuzz.py` via `git -C .scratch/cold_ver
 `VERIFIED: 4e78a5a39fa1f4379ad9f78109980f20e45e2843`
 
 `VERDICT: ACCEPT`
+
+---
+
+## Wave 5 Cold Verification Receipt — `v2.1.0` (`958621c9cbd4880b13fc0b3720fe17ba72f1ab9c`)
+
+- **Rin's One Sentence ("How is this allowed to fail?"):** A stale `2.0.0` peer is refused at the handshake in one frame, a malformed snapshot, checkpoint, or save drops or buzzes cleanly without crashing a client or scene, and a party wipe in a region restores arrival state on Retry in one fade — it is not allowed to touch real `saves/`, leak listening sockets, mask reds with skipped or loosened checks, or crash on unseen seeds or hostile packets.
+- **Audited Diff:** `ea00779089918c0aa0f59d8379f47215dd657a01..958621c9cbd4880b13fc0b3720fe17ba72f1ab9c` (`v2.1-polish` vs `main`)
+- **Auditor:** `rin-cold` (`f270dabc-7c5b-40ea-b0e7-eeeb8099b5a5`, Date: 2026-12-06)
+- **Cold Gates (`3/3` Exit 0):**
+  - `python -m pytest -q -p no:cacheprovider`: `248 passed in 175.00s (0:02:54)` (`0` skipped, `exit 0`)
+  - `python -m ruff check .`: `All checks passed!` (`exit 0`)
+  - `python tests/run_all.py`: `all 16 tests passed` (`exit 0`)
+- **Diff & Cage Audit:**
+  - `0` added `#` comment tokens (`tokenize.COMMENT`) across all 11 changed `.py` files
+  - `0` added `skip`, `xfail`, or loosened assertions (`tests/test_action.py:45` upgraded `bot_drive` to `sim.steer(...)`)
+  - `TODO.md`: `14/14` leaf items ended (`10` `DONE`, `3` `PARKED 2026-12-10` on human/WAN playtest, `1` `DONE` local/wire + `BLOCKED` `gh release create` on invalid `gh` keyring token)
+  - `dist/ShardsOfTheSunkenCrown.exe`: `28,826,109` B, SHA256 `4256E801EA59BB0D6EC3918054F380D4AE970622E014D7DA6B79B2E7101AE300`, isolated 8s launch smoke `ALIVE_8S=True` (`8.27s`, `crash_log=False`)
+  - `saves/` SHA256 unchanged (`options.json` `FAEF22B82A5D9D3A9CCA54843FC18DD56C22A9A384F27B39AD1E3DE0EFF1DDDF`, `slot3.json` `D63AB7B518B99C21D9DF11224E4990684073A8C360AE87A992844C641249A6B8`); `0` listening repo sockets
+- **Independent Falsification Probes (`3/3` Exit 0):**
+  - Unseen seeds `30..39`: `test_fuzz_every_scene` `10/10` clean (`32-33` scenes); `test_bot_clears_a_boss` `19/20 (95%)` (`10/10` seeds `>=1` boss); `tools/balance.fight` `50/50 (100.0%)`
+  - Adversarial NUL-byte wire strings, co-op wipe/port-free/`GameOverScene.retry()` double-`Z` guard, and OOB/`_flows` eviction/`charge_wind` boss death: `PASS`
+
+`VERIFIED: 958621c9cbd4880b13fc0b3720fe17ba72f1ab9c`
+
+`VERDICT: ACCEPT`
